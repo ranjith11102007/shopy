@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% load shop_format %}
+
+{% block title %}Order {{ order.order_number }} — SHOPY{% endblock %}
+{% block meta_description %}View the products, totals and shipping details saved for SHOPY order {{ order.order_number }}.{% endblock %}
+
+{% block content %}
+<section class="page-banner">
+    <div class="container">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+            <ol>
+                <li><a href="{% url 'home' %}">Home</a></li>
+                <li><a href="{% url 'orders:order_list' %}">My orders</a></li>
+                <li aria-current="page">{{ order.order_number }}</li>
+            </ol>
+        </nav>
+        <div class="order-detail-heading">
+            <div>
+                <span class="eyebrow">Order details</span>
+                <h1>{{ order.order_number }}</h1>
+                <p>Placed {{ order.created_at|date:"F j, Y, g:i a" }} · {{ order.total_units }} item{{ order.total_units|pluralize }}</p>
+            </div>
+            <div class="order-badge-group">
+                {% include "orders/partials/status_badge.html" with status=order.status label=order.get_status_display %}
+                {% include "orders/partials/payment_badge.html" with status=order.payment_status label=order.get_payment_status_display %}
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="section section--tight">
+    <div class="container">
+        <div class="order-detail-layout">
+            <div class="order-detail-main">
+                <section class="panel" aria-labelledby="order-items-heading">
+                    <header class="order-review__header">
+                        <div>
+                            <h2 id="order-items-heading">Products</h2>
+                            <p>Prices shown are the purchase-time snapshots saved with this order.</p>
+                        </div>
+                    </header>
+
+                    <div class="order-review__items">
+                        {% for item in order.items.all %}
+                            {% include "orders/partials/order_item.html" with item=item %}
+                        {% endfor %}
+                    </div>
+                </section>
+
+                <section class="panel" aria-labelledby="order-payment-heading">
+                    <header class="order-review__header">
+                        <div>
+                            <h2 id="order-payment-heading">Payment</h2>
+                            <p>Payment status is verified on the server. Card numbers, CVVs, UPI PINs and OTPs are never stored by SHOPY.</p>
+                        </div>
+                        {% include "orders/partials/payment_badge.html" with status=order.payment_status label=order.get_payment_status_display %}
+                    </header>
+
+                    {% if order.payment_attempts.all %}
+                        <ul class="payment-attempts">
+                            {% for attempt in order.payment_attempts.all %}
+                                <li class="payment-attempt">
+                                    <div>
+                                        <strong>{{ attempt.get_status_display }}</strong>
+                                        <span class="payment-attempt__meta">
+                                            {{ attempt.provider|capfirst }} · {{ attempt.created_at|date:"F j, Y, g:i a" }}
+                                        </span>
+                                        {% if attempt.failure_code %}
+                                            <span class="payment-attempt__failure">Reference: {{ attempt.failure_code }}</span>
+                                        {% endif %}
+                                    </div>
+                                    <span class="payment-attempt__amount">{{ attempt.amount|currency }} {{ attempt.currency }}</span>
+                                </li>
+                            {% endfor %}
+                        </ul>
+                    {% else %}
+                        <p class="order-summary__note">No payment attempt has been started for this order yet.</p>
+                    {% endif %}
+
+                    {% if order.can_start_payment %}
+                        <div class="order-summary__actions">
+                            <a class="btn btn--primary btn--full" href="{% url 'orders:payment' order.order_number %}">
+                                {% if order.payment_status == "payment_failed" or order.payment_status == "payment_cancelled" %}Retry payment{% else %}Pay now{% endif %}
+                            </a>
+                        </div>
+                    {% endif %}
+                </section>
+
+                <section class="panel" aria-labelledby="order-shipping-heading">
+                    <h2 id="order-shipping-heading" class="panel__title">Shipping details</h2>
+                    <dl class="detail-list">
+                        <div class="detail-list__row">
+                            <dt>Name</dt>
+                            <dd>{{ order.full_name }}</dd>
+                        </div>
+                        <div class="detail-list__row">
+                            <dt>Email</dt>
+                            <dd>{{ order.email }}</dd>
+                        </div>
+                        <div class="detail-list__row">
+                            <dt>Phone</dt>
+                            <dd>{{ order.phone_number }}</dd>
+                        </div>
+                        <div class="detail-list__row">
+                            <dt>Address</dt>
+                            <dd>
+                                {{ order.address_line_1 }}
+                                {% if order.address_line_2 %}<br>{{ order.address_line_2 }}{% endif %}
+                                <br>{{ order.city }}, {{ order.state }} {{ order.postal_code }}
+                                <br>{{ order.country }}
+                            </dd>
+                        </div>
+                    </dl>
+                </section>
+            </div>
+
+            <aside class="order-detail-aside" aria-label="Order total">
+                <div class="order-summary">
+                    <h2>Order summary</h2>
+                    {% include "orders/partials/totals.html" with subtotal=order.subtotal total=order.total_amount payment_status=order.payment_status payment_pending_note="Complete payment securely to confirm this order." %}
+
+                    <dl class="order-meta-list">
+                        <div>
+                            <dt>Order status</dt>
+                            <dd>{{ order.get_status_display }}</dd>
+                        </div>
+                        <div>
+                            <dt>Payment status</dt>
+                            <dd>
+                                {% include "orders/partials/payment_badge.html" with status=order.payment_status label=order.get_payment_status_display %}
+                            </dd>
+                        </div>
+                        <div>
+                            <dt>Order date</dt>
+                            <dd>{{ order.created_at|date:"F j, Y" }}</dd>
+                        </div>
+                    </dl>
+
+                    <div class="order-summary__actions">
+                        <a class="btn btn--ghost btn--full" href="{% url 'orders:order_list' %}">Back to my orders</a>
+                        <a class="btn btn--primary btn--full" href="{% url 'products:product_list' %}">Continue shopping</a>
+                    </div>
+                </div>
+            </aside>
+        </div>
+    </div>
+</section>
+{% endblock %}

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Page not found — SHOPY{% endblock %}
+{% block meta_description %}The page you were looking for does not exist.{% endblock %}
+
+{% block content %}
+<section class="section error-section">
+    <div class="container error-layout">
+        <p class="error-code">404</p>
+        <h1>This aisle does not exist.</h1>
+        <p>The page you are looking for may have moved, or the product may no longer be available.</p>
+        <div class="error-actions">
+            <a class="btn btn--primary btn--large" href="{% url 'home' %}">Back to SHOPY</a>
+            <a class="btn btn--ghost btn--large" href="{% url 'products:product_list' %}">Browse the shop</a>
+        </div>
+    </div>
+</section>
+{% endblock %}

@@ -1,0 +1,42 @@
+{% load static shop_format %}
+<article class="order-line">
+    <div class="order-line__media">
+        {% if item.product %}
+            <img
+                class="order-line__image"
+                src="{{ item.product.image_url }}"
+                alt="{{ item.product_name }}"
+                width="160"
+                height="120"
+                loading="lazy"
+                onerror="this.onerror=null;this.src='{% static 'img/product-placeholder.svg' %}';"
+            >
+        {% else %}
+            <img
+                class="order-line__image"
+                src="{% static 'img/product-placeholder.svg' %}"
+                alt=""
+                width="160"
+                height="120"
+                loading="lazy"
+            >
+        {% endif %}
+    </div>
+
+    <div class="order-line__details">
+        <h3 class="order-line__title">{{ item.product_name }}</h3>
+        <p class="order-line__meta">
+            {{ item.quantity }} &times; {{ item.product_price|currency }} each
+        </p>
+        {% if item.product and item.product.is_active %}
+            <a class="order-line__link" href="{{ item.product.get_absolute_url }}">View product</a>
+        {% else %}
+            <span class="order-line__muted">No longer in the catalogue</span>
+        {% endif %}
+    </div>
+
+    <div class="order-line__total">
+        <span>Line total</span>
+        <strong>{{ item.line_total|currency }}</strong>
+    </div>
+</article>

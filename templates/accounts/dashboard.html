@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+
+{% block title %}My account — SHOPY{% endblock %}
+{% block meta_description %}Your SHOPY account overview.{% endblock %}
+
+{% block content %}
+<section class="section account-section">
+    <div class="container">
+        <header class="page-heading">
+            <span class="eyebrow">My account</span>
+            <h1>Hi, {{ user.username }}.</h1>
+            <p>Your SHOPY account is set up and ready for everything that comes next.</p>
+        </header>
+
+        <div class="account-grid">
+            <article class="panel">
+                <h2 class="panel__title">Account details</h2>
+                <dl class="detail-list">
+                    <div class="detail-list__row">
+                        <dt>Username</dt>
+                        <dd>{{ user.username }}</dd>
+                    </div>
+                    <div class="detail-list__row">
+                        <dt>Email</dt>
+                        <dd>{{ user.email|default:"Not provided" }}</dd>
+                    </div>
+                    <div class="detail-list__row">
+                        <dt>Member since</dt>
+                        <dd>{{ user.date_joined|date:"F j, Y" }}</dd>
+                    </div>
+                    <div class="detail-list__row">
+                        <dt>Last sign-in</dt>
+                        <dd>{{ user.last_login|date:"F j, Y, g:i a"|default:"This is your first visit" }}</dd>
+                    </div>
+                </dl>
+                <div class="panel__actions">
+                    <a class="btn btn--primary" href="{% url 'orders:order_list' %}">View my orders</a>
+                    <a class="btn btn--ghost" href="{% url 'home' %}">Continue exploring</a>
+                </div>
+            </article>
+
+            <aside class="panel panel--accent">
+                <span class="panel__badge">Phase 5</span>
+                <h2 class="panel__title">Checkout and payment are live</h2>
+                <p>
+                    Add products to your cart, enter shipping details, review the
+                    order and place it securely. Every order you create appears in
+                    your order history.
+                </p>
+                <ul class="check-list">
+                    <li>Server-calculated totals</li>
+                    <li>Stock checked and deducted atomically</li>
+                    <li>Razorpay Test Mode payment with server verification</li>
+                </ul>
+            </aside>
+        </div>
+    </div>
+</section>
+{% endblock %}

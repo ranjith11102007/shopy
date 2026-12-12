@@ -1,0 +1,27 @@
+<div class="empty-state">
+    <span class="empty-state__icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="7"/>
+            <path d="M20 20l-3.6-3.6"/>
+            <path d="M8.5 11h5"/>
+        </svg>
+    </span>
+    <h2>No products found</h2>
+    {% if query %}
+        <p>No products match &ldquo;{{ query }}&rdquo;{% if selected_category %} in {{ selected_category.name }}{% endif %}. Try a different search or clear the filters.</p>
+    {% elif category_not_found %}
+        <p>The requested category could not be found. Browse the full catalogue to see all available products.</p>
+    {% elif selected_category %}
+        <p>There are no active products in {{ selected_category.name }} yet. Explore the rest of the marketplace in the meantime.</p>
+    {% else %}
+        <p>There are no active products in the catalogue right now. Please check back soon.</p>
+    {% endif %}
+    <div class="empty-state__actions">
+        {% if has_filters %}
+            <a class="btn btn--primary" href="{% url 'products:product_list' %}">Reset search and filters</a>
+        {% else %}
+            <a class="btn btn--primary" href="{% url 'products:product_list' %}">Refresh catalogue</a>
+        {% endif %}
+        <a class="btn btn--ghost" href="{% url 'home' %}">Back to home</a>
+    </div>
+</div>

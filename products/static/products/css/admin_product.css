@@ -1,0 +1,14 @@
+.shopy-admin-thumb {
+    display: block;
+    width: 56px;
+    height: 56px;
+    object-fit: cover;
+    border: 1px solid #dcd5ee;
+    border-radius: 9px;
+    background: #faf8ff;
+}
+
+.field-image_preview .shopy-admin-thumb {
+    width: 180px;
+    height: 140px;
+}

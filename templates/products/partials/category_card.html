@@ -1,0 +1,24 @@
+<a class="category-card category-card--{{ tone }}" href="{{ category.get_absolute_url }}">
+    <div class="category-card__top">
+        <span class="category-card__icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20.6 13.3L13.3 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.7z"/>
+                <circle cx="7.5" cy="7.5" r="1.5"/>
+            </svg>
+        </span>
+        {% if category.active_product_count %}
+            <span class="pill">{{ category.active_product_count }} product{{ category.active_product_count|pluralize }}</span>
+        {% else %}
+            <span class="pill">No products yet</span>
+        {% endif %}
+    </div>
+    <h3>{{ category.name }}</h3>
+    <p>{{ category.description|default:"Explore this category in the SHOPY marketplace." }}</p>
+    <span class="category-card__link">
+        Browse category
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 12h14"/>
+            <path d="M13 6l6 6-6 6"/>
+        </svg>
+    </span>
+</a>

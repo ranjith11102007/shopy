@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% load shop_format %}
+
+{% block title %}My orders — SHOPY{% endblock %}
+{% block meta_description %}View your SHOPY order history, order totals, statuses and order details.{% endblock %}
+
+{% block content %}
+<section class="page-banner">
+    <div class="container">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+            <ol>
+                <li><a href="{% url 'home' %}">Home</a></li>
+                <li aria-current="page">My orders</li>
+            </ol>
+        </nav>
+        <span class="eyebrow">Order history</span>
+        <h1>My orders</h1>
+        <p>Every order you place with SHOPY appears here, newest first.</p>
+    </div>
+</section>
+
+<section class="section section--tight section--surface">
+    <div class="container">
+        {% if orders %}
+            <div class="order-history-header">
+                <div>
+                    <h2>{{ order_count }} order{{ order_count|pluralize }}</h2>
+                    <p>Open an order to see the products, prices and shipping details saved at purchase time.</p>
+                </div>
+                <a class="btn btn--ghost" href="{% url 'products:product_list' %}">Continue shopping</a>
+            </div>
+
+            <div class="order-history">
+                {% for order in orders %}
+                    <article class="order-card">
+                        <header class="order-card__header">
+                            <div>
+                                <p class="order-card__label">Order number</p>
+                                <h3 class="order-card__number">{{ order.order_number }}</h3>
+                                <p class="order-card__date">Placed {{ order.created_at|date:"F j, Y, g:i a" }}</p>
+                            </div>
+                            {% include "orders/partials/status_badge.html" with status=order.status label=order.get_status_display %}
+                        </header>
+
+                        <dl class="order-card__facts">
+                            <div>
+                                <dt>Items</dt>
+                                <dd>{{ order.total_units }}</dd>
+                            </div>
+                            <div>
+                                <dt>Total</dt>
+                                <dd>{{ order.total_amount|currency }}</dd>
+                            </div>
+                            <div>
+                                <dt>Payment</dt>
+                                <dd>
+                                    {% include "orders/partials/payment_badge.html" with status=order.payment_status label=order.get_payment_status_display %}
+                                </dd>
+                            </div>
+                        </dl>
+
+                        <footer class="order-card__footer">
+                            {% if order.can_start_payment %}
+                                <a class="btn btn--primary btn--small" href="{% url 'orders:payment' order.order_number %}">
+                                    {% if order.payment_status == "payment_failed" or order.payment_status == "payment_cancelled" %}Retry payment{% else %}Pay now{% endif %}
+                                </a>
+                            {% endif %}
+                            <a class="btn btn--ghost btn--small" href="{% url 'orders:order_detail' order.order_number %}">View details</a>
+                        </footer>
+                    </article>
+                {% endfor %}
+            </div>
+
+            {% include "orders/partials/pagination.html" %}
+        {% else %}
+            <div class="empty-state">
+                <span class="empty-state__icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M6 3h12l1 18H5z"/>
+                        <path d="M9 7h6"/>
+                        <path d="M9 11h6"/>
+                        <path d="M9 15h4"/>
+                    </svg>
+                </span>
+                <h2>No orders yet</h2>
+                <p>When you place your first SHOPY order, its confirmation and details will appear here.</p>
+                <div class="empty-state__actions">
+                    <a class="btn btn--primary" href="{% url 'products:product_list' %}">Start shopping</a>
+                    <a class="btn btn--ghost" href="{% url 'cart:detail' %}">View cart</a>
+                </div>
+            </div>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}

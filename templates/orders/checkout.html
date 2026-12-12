@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% load shop_format %}
+
+{% block title %}Checkout — SHOPY{% endblock %}
+{% block meta_description %}Enter your shipping details and review your SHOPY order before placing it.{% endblock %}
+
+{% block content %}
+<section class="page-banner">
+    <div class="container">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+            <ol>
+                <li><a href="{% url 'home' %}">Home</a></li>
+                <li><a href="{% url 'cart:detail' %}">Cart</a></li>
+                <li aria-current="page">Checkout</li>
+            </ol>
+        </nav>
+        <span class="eyebrow">Checkout</span>
+        <h1>Where should we send your order?</h1>
+        <p>Enter your shipping details, then review everything before you place the order.</p>
+    </div>
+</section>
+
+<section class="section section--tight">
+    <div class="container">
+        <ol class="checkout-steps" aria-label="Checkout progress">
+            <li class="is-current" aria-current="step"><span>1</span> Shipping</li>
+            <li><span>2</span> Review</li>
+            <li><span>3</span> Confirmation</li>
+        </ol>
+
+        <div class="checkout-layout">
+            <div class="checkout-main">
+                <form class="checkout-form panel" method="post" action="{% url 'orders:checkout' %}" novalidate>
+                    {% csrf_token %}
+                    <input type="hidden" name="checkout_token" value="{{ checkout_token }}">
+
+                    {% if form.non_field_errors %}
+                        <div class="form-summary" role="alert">
+                            {% for error in form.non_field_errors %}
+                                <p>{{ error }}</p>
+                            {% endfor %}
+                        </div>
+                    {% endif %}
+
+                    <section class="checkout-section" aria-labelledby="contact-heading">
+                        <header class="checkout-section__header">
+                            <h2 id="contact-heading">Contact details</h2>
+                            <p>We use these only to identify and discuss this order.</p>
+                        </header>
+                        <div class="checkout-fields">
+                            {% include "orders/partials/field.html" with field=form.full_name %}
+                            {% include "orders/partials/field.html" with field=form.email %}
+                            {% include "orders/partials/field.html" with field=form.phone_number full=True %}
+                        </div>
+                    </section>
+
+                    <section class="checkout-section" aria-labelledby="address-heading">
+                        <header class="checkout-section__header">
+                            <h2 id="address-heading">Shipping address</h2>
+                            <p>Use the address where you would like the order delivered.</p>
+                        </header>
+                        <div class="checkout-fields">
+                            {% include "orders/partials/field.html" with field=form.address_line_1 full=True %}
+                            {% include "orders/partials/field.html" with field=form.address_line_2 full=True %}
+                            {% include "orders/partials/field.html" with field=form.city %}
+                            {% include "orders/partials/field.html" with field=form.state %}
+                            {% include "orders/partials/field.html" with field=form.postal_code %}
+                            {% include "orders/partials/field.html" with field=form.country %}
+                        </div>
+                    </section>
+
+                    <div class="checkout-actions">
+                        <a class="btn btn--ghost btn--large" href="{% url 'cart:detail' %}">Back to cart</a>
+                        <button class="btn btn--primary btn--large" type="submit">Continue to review</button>
+                    </div>
+                </form>
+            </div>
+
+            <aside class="checkout-aside" aria-label="Order summary">
+                <div class="order-summary">
+                    <header class="order-summary__header">
+                        <h2>Order summary</h2>
+                        <span>{{ cart_quantity }} item{{ cart_quantity|pluralize }}</span>
+                    </header>
+
+                    <ul class="order-mini-list">
+                        {% for item in items %}
+                            {% include "orders/partials/mini_item.html" with item=item %}
+                        {% endfor %}
+                    </ul>
+
+                    {% include "orders/partials/totals.html" with subtotal=cart_total total=cart_total %}
+
+                    <a class="order-summary__link" href="{% url 'cart:detail' %}">Edit cart quantities</a>
+                </div>
+            </aside>
+        </div>
+    </div>
+</section>
+{% endblock %}

@@ -1,0 +1,11 @@
+{% if product.in_stock %}
+    <span class="stock-badge {% if product.is_low_stock %}stock-badge--low{% else %}stock-badge--in{% endif %}">
+        <span class="stock-badge__dot" aria-hidden="true"></span>
+        {{ product.availability_label }}
+    </span>
+{% else %}
+    <span class="stock-badge stock-badge--out">
+        <span class="stock-badge__dot" aria-hidden="true"></span>
+        {{ product.availability_label }}
+    </span>
+{% endif %}

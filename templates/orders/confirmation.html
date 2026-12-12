@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% load shop_format %}
+
+{% block title %}Order confirmed — SHOPY{% endblock %}
+{% block meta_description %}Your SHOPY order has been placed. Review your order number, items and shipping details.{% endblock %}
+
+{% block content %}
+<section class="section section--tight order-confirmation-section">
+    <div class="container">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+            <ol>
+                <li><a href="{% url 'home' %}">Home</a></li>
+                <li><a href="{% url 'orders:order_list' %}">My orders</a></li>
+                <li aria-current="page">{{ order.order_number }}</li>
+            </ol>
+        </nav>
+
+        <div class="order-success" role="status">
+            <span class="order-success__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M20 6L9 17l-5-5"/>
+                </svg>
+            </span>
+            <div>
+                <span class="eyebrow">Order placed</span>
+                <h1>Thank you. Your order has been received.</h1>
+                <p>
+                    Order <strong>{{ order.order_number }}</strong> was created on
+                    {{ order.created_at|date:"F j, Y, g:i a" }}.
+                </p>
+                <p class="order-success__payment">
+                    {% if order.payment_status == "payment_successful" %}
+                        Payment successful — verified by the payment gateway.
+                    {% else %}
+                        Payment is not complete yet. No money has been confirmed for this order.
+                    {% endif %}
+                </p>
+            </div>
+        </div>
+
+        <div class="order-confirmation-layout">
+            <div class="order-confirmation-main">
+                <section class="panel" aria-labelledby="confirmation-items-heading">
+                    <header class="order-review__header">
+                        <div>
+                            <h2 id="confirmation-items-heading">Your items</h2>
+                            <p>{{ order.total_units }} item{{ order.total_units|pluralize }} in this order.</p>
+                        </div>
+                        <div class="order-badge-group">
+                            {% include "orders/partials/status_badge.html" with status=order.status label=order.get_status_display %}
+                            {% include "orders/partials/payment_badge.html" with status=order.payment_status label=order.get_payment_status_display %}
+                        </div>
+                    </header>
+
+                    <div class="order-review__items">
+                        {% for item in order.items.all %}
+                            {% include "orders/partials/order_item.html" with item=item %}
+                        {% endfor %}
+                    </div>
+
+                    {% include "orders/partials/totals.html" with subtotal=order.subtotal total=order.total_amount payment_status=order.payment_status payment_pending_note="Complete payment securely to confirm this order." %}
+                </section>
+
+                <section class="panel" aria-labelledby="confirmation-shipping-heading">
+                    <h2 id="confirmation-shipping-heading" class="panel__title">Shipping details</h2>
+                    <dl class="detail-list">
+                        <div class="detail-list__row">
+                            <dt>Name</dt>
+                            <dd>{{ order.full_name }}</dd>
+                        </div>
+                        <div class="detail-list__row">
+                            <dt>Email</dt>
+                            <dd>{{ order.email }}</dd>
+                        </div>
+                        <div class="detail-list__row">
+                            <dt>Phone</dt>
+                            <dd>{{ order.phone_number }}</dd>
+                        </div>
+                        <div class="detail-list__row">
+                            <dt>Address</dt>
+                            <dd>
+                                {{ order.address_line_1 }}
+                                {% if order.address_line_2 %}<br>{{ order.address_line_2 }}{% endif %}
+                                <br>{{ order.city }}, {{ order.state }} {{ order.postal_code }}
+                                <br>{{ order.country }}
+                            </dd>
+                        </div>
+                        <div class="detail-list__row">
+                            <dt>Payment</dt>
+                            <dd>
+                                {% include "orders/partials/payment_badge.html" with status=order.payment_status label=order.get_payment_status_display %}
+                            </dd>
+                        </div>
+                    </dl>
+                </section>
+            </div>
+
+            <aside class="order-confirmation-aside">
+                <div class="order-summary">
+                    <h2>What happens next?</h2>
+                    {% if order.payment_status == "payment_successful" %}
+                        <ol class="order-next-steps">
+                            <li>Your payment was captured and verified by Razorpay.</li>
+                            <li>Your order is recorded and ready for processing.</li>
+                            <li>You can revisit this order any time from your order history.</li>
+                        </ol>
+                    {% elif order.payment_status == "payment_failed" %}
+                        <ol class="order-next-steps">
+                            <li>Your last payment attempt did not complete.</li>
+                            <li>No money was captured for that attempt.</li>
+                            <li>You can retry payment securely from this order.</li>
+                        </ol>
+                    {% elif order.payment_status == "payment_cancelled" %}
+                        <ol class="order-next-steps">
+                            <li>Your last payment attempt was cancelled.</li>
+                            <li>No money was captured for that attempt.</li>
+                            <li>You can retry payment securely from this order.</li>
+                        </ol>
+                    {% else %}
+                        <ol class="order-next-steps">
+                            <li>Your order is recorded with payment pending.</li>
+                            <li>Complete payment securely through Razorpay Test Mode.</li>
+                            <li>Your order is only marked paid after server verification.</li>
+                        </ol>
+                    {% endif %}
+                    <div class="order-summary__actions">
+                        {% if order.can_start_payment %}
+                            <a class="btn btn--primary btn--full" href="{% url 'orders:payment' order.order_number %}">
+                                {% if order.payment_status == "payment_failed" or order.payment_status == "payment_cancelled" %}Retry payment{% else %}Pay now{% endif %}
+                            </a>
+                        {% endif %}
+                        <a class="btn btn--ghost btn--full" href="{% url 'orders:order_detail' order.order_number %}">View order details</a>
+                        <a class="btn btn--ghost btn--full" href="{% url 'orders:order_list' %}">Go to my orders</a>
+                        <a class="btn btn--ghost btn--full" href="{% url 'products:product_list' %}">Continue shopping</a>
+                    </div>
+                </div>
+            </aside>
+        </div>
+    </div>
+</section>
+{% endblock %}

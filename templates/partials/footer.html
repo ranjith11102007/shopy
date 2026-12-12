@@ -1,0 +1,68 @@
+{% load static %}
+<footer class="site-footer">
+    <div class="container footer-grid">
+        <div class="footer-brand">
+            <a class="brand" href="{% url 'home' %}" aria-label="SHOPY home">
+                <img class="brand__mark" src="{% static 'img/logo.svg' %}" alt="" width="40" height="40">
+                <span class="brand__name">SHOPY</span>
+            </a>
+            <p class="footer-brand__tagline">Your World. Your Shopping.</p>
+            <p class="footer-brand__text">
+                A modern, multi-category marketplace for the things you love.
+            </p>
+            <ul class="swatches" aria-label="SHOPY brand palette">
+                <li class="swatch swatch--purple" title="Purple #6C3CE9"><span class="sr-only">Purple</span></li>
+                <li class="swatch swatch--coral" title="Coral #FF6B6B"><span class="sr-only">Coral</span></li>
+                <li class="swatch swatch--yellow" title="Yellow #FFB703"><span class="sr-only">Yellow</span></li>
+                <li class="swatch swatch--cyan" title="Cyan #06B6D4"><span class="sr-only">Cyan</span></li>
+            </ul>
+        </div>
+
+        <div class="footer-column">
+            <h2 class="footer-column__title">Explore</h2>
+            <ul class="footer-links">
+                <li><a href="{% url 'home' %}">Home</a></li>
+                <li><a href="{% url 'products:product_list' %}">Shop all products</a></li>
+                <li><a href="{% url 'home' %}#categories">Categories</a></li>
+                <li><a href="{% url 'cart:detail' %}">Your cart</a></li>
+            </ul>
+        </div>
+
+        <div class="footer-column">
+            <h2 class="footer-column__title">Account</h2>
+            <ul class="footer-links">
+                {% if user.is_authenticated %}
+                    <li><a href="{% url 'accounts:dashboard' %}">My account</a></li>
+                    <li><a href="{% url 'orders:order_list' %}">My orders</a></li>
+                    <li>
+                        <form class="inline-form" method="post" action="{% url 'accounts:logout' %}">
+                            {% csrf_token %}
+                            <button class="link-button" type="submit">Sign out</button>
+                        </form>
+                    </li>
+                {% else %}
+                    <li><a href="{% url 'accounts:login' %}">Sign in</a></li>
+                    <li><a href="{% url 'accounts:register' %}">Create an account</a></li>
+                {% endif %}
+            </ul>
+        </div>
+
+        <div class="footer-column">
+            <h2 class="footer-column__title">Contact</h2>
+            <p class="footer-contact">
+                Our customer support channels are being prepared. In the meantime,
+                account questions can be managed from your SHOPY dashboard.
+            </p>
+            {% if user.is_authenticated %}
+                <a class="footer-contact__link" href="{% url 'accounts:dashboard' %}">Go to my dashboard</a>
+            {% else %}
+                <a class="footer-contact__link" href="{% url 'accounts:register' %}">Create a free account</a>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="container footer-bottom">
+        <p>&copy; {% now "Y" %} SHOPY. All rights reserved.</p>
+        <p>Created for the CodeAlpha Full Stack Development Internship.</p>
+    </div>
+</footer>

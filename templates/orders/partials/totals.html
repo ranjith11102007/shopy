@@ -1,0 +1,41 @@
+{% load shop_format %}
+<dl class="order-totals">
+    <div class="order-totals__row">
+        <dt>Subtotal</dt>
+        <dd>{{ subtotal|currency }}</dd>
+    </div>
+    <div class="order-totals__row">
+        <dt>Shipping</dt>
+        <dd>Free</dd>
+    </div>
+    <div class="order-totals__row">
+        <dt>Tax</dt>
+        <dd>Not calculated</dd>
+    </div>
+    <div class="order-totals__row order-totals__row--total">
+        <dt>Total</dt>
+        <dd>{{ total|currency }}</dd>
+    </div>
+</dl>
+{% if payment_status == "payment_successful" %}
+    <p class="order-payment-note order-payment-note--success">
+        <strong>Payment successful.</strong>
+        The payment was verified by the payment gateway.
+    </p>
+{% elif payment_status == "payment_failed" %}
+    <p class="order-payment-note order-payment-note--failed">
+        <strong>Payment failed.</strong>
+        No money was captured for the last attempt. You can retry payment from
+        this order.
+    </p>
+{% elif payment_status == "payment_cancelled" %}
+    <p class="order-payment-note order-payment-note--cancelled">
+        <strong>Payment cancelled.</strong>
+        You can retry payment from this order when you are ready.
+    </p>
+{% else %}
+    <p class="order-payment-note">
+        <strong>Payment pending.</strong>
+        {{ payment_pending_note|default:"Pay securely through Razorpay after placing your order." }}
+    </p>
+{% endif %}

@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% load static shop_format %}
+
+{% block title %}{{ product.name }} — SHOPY{% endblock %}
+{% block meta_description %}View {{ product.name }} in the {{ product.category.name }} category on the SHOPY marketplace.{% endblock %}
+
+{% block content %}
+<section class="product-detail-section">
+    <div class="container">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+            <ol>
+                <li><a href="{% url 'home' %}">Home</a></li>
+                <li><a href="{% url 'products:product_list' %}">Shop</a></li>
+                <li><a href="{% url 'products:product_list' %}?category={{ product.category.slug }}">{{ product.category.name }}</a></li>
+                <li aria-current="page">{{ product.name }}</li>
+            </ol>
+        </nav>
+
+        <div class="product-detail">
+            <div class="product-detail__media">
+                <img
+                    class="product-detail__image"
+                    src="{{ product.image_url }}"
+                    alt="{{ product.name }}"
+                    width="760"
+                    height="570"
+                    onerror="this.onerror=null;this.src='{% static 'img/product-placeholder.svg' %}';"
+                >
+                {% if not product.in_stock %}
+                    <span class="product-detail__overlay">Currently out of stock</span>
+                {% endif %}
+            </div>
+
+            <div class="product-detail__info">
+                <a class="category-chip" href="{% url 'products:product_list' %}?category={{ product.category.slug }}">
+                    {{ product.category.name }}
+                </a>
+                <h1>{{ product.name }}</h1>
+
+                <div class="product-detail__meta">
+                    {% include "products/partials/stock_badge.html" with product=product %}
+                    <span class="product-detail__added">Added {{ product.created_at|date:"F j, Y" }}</span>
+                </div>
+
+                <p class="product-detail__price">{{ product.price|currency }}</p>
+
+                <div class="product-detail__description">
+                    {{ product.description|linebreaks }}
+                </div>
+
+                <dl class="product-facts">
+                    <div class="product-facts__row">
+                        <dt>Category</dt>
+                        <dd><a href="{% url 'products:product_list' %}?category={{ product.category.slug }}">{{ product.category.name }}</a></dd>
+                    </div>
+                    <div class="product-facts__row">
+                        <dt>Availability</dt>
+                        <dd>{{ product.availability_label }}</dd>
+                    </div>
+                    <div class="product-facts__row">
+                        <dt>Stock quantity</dt>
+                        <dd>{{ product.stock_quantity }}</dd>
+                    </div>
+                </dl>
+
+                {% if product.in_stock %}
+                    <form class="purchase-form" method="post" action="{% url 'cart:add' product.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                        <div class="purchase-form__quantity">
+                            <label for="product-quantity">Quantity</label>
+                            <input
+                                class="form-input purchase-form__input"
+                                id="product-quantity"
+                                type="number"
+                                name="quantity"
+                                value="1"
+                                min="1"
+                                max="{{ product.stock_quantity }}"
+                                inputmode="numeric"
+                            >
+                        </div>
+                        <button class="btn btn--primary btn--large" type="submit">
+                            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M6 7h12l-1 13H7z"/>
+                                <path d="M9 7V5a3 3 0 0 1 6 0v2"/>
+                            </svg>
+                            Add to cart
+                        </button>
+                    </form>
+                {% else %}
+                    <p class="product-detail__notice" role="status">
+                        This product is currently unavailable. Browse related products or check back later.
+                    </p>
+                {% endif %}
+
+                <div class="product-detail__actions">
+                    <a class="btn btn--ghost btn--large" href="{% url 'products:product_list' %}">Continue shopping</a>
+                    <a class="btn btn--ghost btn--large" href="{% url 'cart:detail' %}">View cart</a>
+                </div>
+            </div>
+        </div>
+
+        {% if related_products %}
+            <section class="related-products" aria-labelledby="related-heading">
+                <header class="section-heading section-heading--row">
+                    <div>
+                        <span class="eyebrow">More like this</span>
+                        <h2 id="related-heading">Related products</h2>
+                        <p>More active finds from the {{ product.category.name }} category.</p>
+                    </div>
+                    <a class="btn btn--ghost section-heading__action" href="{% url 'products:product_list' %}?category={{ product.category.slug }}">View category</a>
+                </header>
+
+                <div class="product-grid">
+                    {% for related in related_products %}
+                        {% include "products/partials/product_card.html" with product=related %}
+                    {% endfor %}
+                </div>
+            </section>
+        {% endif %}
+
+        <div class="product-detail__back">
+            <a class="btn btn--ghost" href="{% url 'products:product_list' %}">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M19 12H5"/>
+                    <path d="M11 6l-6 6 6 6"/>
+                </svg>
+                Back to shop
+            </a>
+        </div>
+    </div>
+</section>
+{% endblock %}

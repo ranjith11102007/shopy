@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+
+{% block title %}Sign in — SHOPY{% endblock %}
+{% block meta_description %}Sign in to your SHOPY account.{% endblock %}
+{% block body_class %}page-auth{% endblock %}
+
+{% block content %}
+<section class="auth-section">
+    <div class="container auth-layout">
+        <div class="auth-intro">
+            <span class="eyebrow eyebrow--light">Welcome back</span>
+            <h1>Good to see you again.</h1>
+            <p>Sign in to manage your SHOPY account and get ready for the marketplace.</p>
+            <ul class="auth-intro__list">
+                <li>Secure Django authentication</li>
+                <li>Your details stay private</li>
+                <li>One account, every category</li>
+            </ul>
+        </div>
+
+        <div class="auth-card">
+            <header class="auth-card__header">
+                <h2>Sign in</h2>
+                <p>Enter your username and password to continue.</p>
+            </header>
+
+            {% if form.non_field_errors %}
+                <div class="form-summary" role="alert">
+                    {% for error in form.non_field_errors %}
+                        <p>{{ error }}</p>
+                    {% endfor %}
+                </div>
+            {% endif %}
+
+            <form class="auth-form" method="post" action="{% url 'accounts:login' %}" novalidate>
+                {% csrf_token %}
+                {% if next %}
+                    <input type="hidden" name="next" value="{{ next }}">
+                {% endif %}
+
+                <div class="form-field">
+                    <label for="{{ form.username.id_for_label }}">{{ form.username.label }}</label>
+                    {{ form.username }}
+                    {% if form.username.errors %}
+                        <ul class="form-errors" role="alert">
+                            {% for error in form.username.errors %}<li>{{ error }}</li>{% endfor %}
+                        </ul>
+                    {% endif %}
+                </div>
+
+                <div class="form-field">
+                    <label for="{{ form.password.id_for_label }}">{{ form.password.label }}</label>
+                    {{ form.password }}
+                    {% if form.password.errors %}
+                        <ul class="form-errors" role="alert">
+                            {% for error in form.password.errors %}<li>{{ error }}</li>{% endfor %}
+                        </ul>
+                    {% endif %}
+                </div>
+
+                <button class="btn btn--primary btn--full btn--large" type="submit">Sign in</button>
+            </form>
+
+            <p class="auth-card__switch">
+                New to SHOPY? <a href="{% url 'accounts:register' %}">Create an account</a>
+            </p>
+        </div>
+    </div>
+</section>
+{% endblock %}

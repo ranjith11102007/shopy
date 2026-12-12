@@ -1,0 +1,19 @@
+{% load static shop_format %}
+<li class="order-mini">
+    <div class="order-mini__media">
+        <img
+            class="order-mini__image"
+            src="{{ item.product.image_url }}"
+            alt=""
+            width="72"
+            height="54"
+            loading="lazy"
+            onerror="this.onerror=null;this.src='{% static 'img/product-placeholder.svg' %}';"
+        >
+    </div>
+    <div class="order-mini__details">
+        <p class="order-mini__name">{{ item.product.name }}</p>
+        <p class="order-mini__meta">{{ item.quantity }} &times; {{ item.product.price|currency }}</p>
+    </div>
+    <strong class="order-mini__total">{{ item.subtotal|currency }}</strong>
+</li>

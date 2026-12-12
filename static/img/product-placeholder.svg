@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600" role="img" aria-label="SHOPY product image placeholder">
+  <defs>
+    <linearGradient id="placeholder-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F4EFFF"/>
+      <stop offset="0.5" stop-color="#FFF0F0"/>
+      <stop offset="1" stop-color="#E6FAFF"/>
+    </linearGradient>
+    <linearGradient id="placeholder-mark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6C3CE9"/>
+      <stop offset="1" stop-color="#FF6B6B"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="600" fill="url(#placeholder-bg)"/>
+  <circle cx="130" cy="120" r="70" fill="#FFB703" opacity="0.22"/>
+  <circle cx="690" cy="500" r="105" fill="#06B6D4" opacity="0.16"/>
+  <circle cx="690" cy="120" r="38" fill="#FF6B6B" opacity="0.25"/>
+  <g transform="translate(310 190)">
+    <rect width="180" height="180" rx="46" fill="url(#placeholder-mark)"/>
+    <path d="M55 72h70l-6.5 66h-57z" fill="none" stroke="#FFFFFF" stroke-width="9" stroke-linejoin="round"/>
+    <path d="M74 72V58a16 16 0 0 1 32 0v14" fill="none" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round"/>
+    <circle cx="139" cy="52" r="14" fill="#FFB703"/>
+  </g>
+  <text x="400" y="450" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="30" font-weight="700" fill="#625D78">Product image coming soon</text>
+</svg>

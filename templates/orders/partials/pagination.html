@@ -1,0 +1,51 @@
+{% if page_obj.has_other_pages %}
+    <nav class="pagination" aria-label="Order history pagination">
+        {% if page_obj.has_previous %}
+            <a class="pagination__arrow" href="?page={{ page_obj.previous_page_number }}" rel="prev">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M19 12H5"/>
+                    <path d="M11 6l-6 6 6 6"/>
+                </svg>
+                Previous
+            </a>
+        {% else %}
+            <span class="pagination__arrow is-disabled" aria-disabled="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M19 12H5"/>
+                    <path d="M11 6l-6 6 6 6"/>
+                </svg>
+                Previous
+            </span>
+        {% endif %}
+
+        <ul class="pagination__pages">
+            {% for number in page_range %}
+                {% if number == ellipsis %}
+                    <li><span class="pagination__ellipsis" aria-hidden="true">&hellip;</span></li>
+                {% elif number == page_obj.number %}
+                    <li><span class="pagination__page is-current" aria-current="page">{{ number }}</span></li>
+                {% else %}
+                    <li><a class="pagination__page" href="?page={{ number }}">{{ number }}</a></li>
+                {% endif %}
+            {% endfor %}
+        </ul>
+
+        {% if page_obj.has_next %}
+            <a class="pagination__arrow" href="?page={{ page_obj.next_page_number }}" rel="next">
+                Next
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 12h14"/>
+                    <path d="M13 6l6 6-6 6"/>
+                </svg>
+            </a>
+        {% else %}
+            <span class="pagination__arrow is-disabled" aria-disabled="true">
+                Next
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 12h14"/>
+                    <path d="M13 6l6 6-6 6"/>
+                </svg>
+            </span>
+        {% endif %}
+    </nav>
+{% endif %}

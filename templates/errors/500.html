@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block title %}Something went wrong — SHOPY{% endblock %}
+{% block meta_description %}SHOPY hit an unexpected error.{% endblock %}
+
+{% block content %}
+<section class="section error-section">
+    <div class="container error-layout">
+        <p class="error-code">500</p>
+        <h1>Something went wrong at the checkout.</h1>
+        <p>We could not complete that request. Please try again in a moment.</p>
+        <a class="btn btn--primary btn--large" href="{% url 'home' %}">Back to SHOPY</a>
+    </div>
+</section>
+{% endblock %}

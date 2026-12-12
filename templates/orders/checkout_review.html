@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% load shop_format %}
+
+{% block title %}Review your order — SHOPY{% endblock %}
+{% block meta_description %}Review your SHOPY order, shipping address and total before placing it.{% endblock %}
+
+{% block content %}
+<section class="page-banner">
+    <div class="container">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+            <ol>
+                <li><a href="{% url 'home' %}">Home</a></li>
+                <li><a href="{% url 'cart:detail' %}">Cart</a></li>
+                <li><a href="{% url 'orders:checkout' %}">Checkout</a></li>
+                <li aria-current="page">Review</li>
+            </ol>
+        </nav>
+        <span class="eyebrow">Almost there</span>
+        <h1>Review your order</h1>
+        <p>Check the products, quantities and shipping address before placing your order.</p>
+    </div>
+</section>
+
+<section class="section section--tight">
+    <div class="container">
+        <ol class="checkout-steps" aria-label="Checkout progress">
+            <li class="is-complete"><span>&#10003;</span> Shipping</li>
+            <li class="is-current" aria-current="step"><span>2</span> Review</li>
+            <li><span>3</span> Confirmation</li>
+        </ol>
+
+        <div class="checkout-layout">
+            <div class="checkout-main">
+                <section class="order-review panel" aria-labelledby="review-heading">
+                    <header class="order-review__header">
+                        <div>
+                            <h2 id="review-heading">Ordered products</h2>
+                            <p>{{ cart_quantity }} item{{ cart_quantity|pluralize }} ready to order.</p>
+                        </div>
+                        <a class="order-review__edit" href="{% url 'cart:detail' %}">Edit cart</a>
+                    </header>
+
+                    <div class="order-review__items">
+                        {% for item in items %}
+                            {% include "orders/partials/order_item.html" with item=item %}
+                        {% endfor %}
+                    </div>
+                </section>
+
+                <section class="order-shipping panel" aria-labelledby="shipping-heading">
+                    <header class="order-review__header">
+                        <div>
+                            <h2 id="shipping-heading">Shipping details</h2>
+                            <p>This address will be saved with your order.</p>
+                        </div>
+                        <a class="order-review__edit" href="{% url 'orders:checkout' %}">Edit details</a>
+                    </header>
+
+                    <dl class="detail-list">
+                        <div class="detail-list__row">
+                            <dt>Name</dt>
+                            <dd>{{ shipping.full_name }}</dd>
+                        </div>
+                        <div class="detail-list__row">
+                            <dt>Email</dt>
+                            <dd>{{ shipping.email }}</dd>
+                        </div>
+                        <div class="detail-list__row">
+                            <dt>Phone</dt>
+                            <dd>{{ shipping.phone_number }}</dd>
+                        </div>
+                        <div class="detail-list__row">
+                            <dt>Address</dt>
+                            <dd>
+                                {{ shipping.address_line_1 }}
+                                {% if shipping.address_line_2 %}<br>{{ shipping.address_line_2 }}{% endif %}
+                                <br>{{ shipping.city }}, {{ shipping.state }} {{ shipping.postal_code }}
+                                <br>{{ shipping.country }}
+                            </dd>
+                        </div>
+                    </dl>
+                </section>
+            </div>
+
+            <aside class="checkout-aside" aria-label="Order total and place order">
+                <div class="order-summary">
+                    <header class="order-summary__header">
+                        <h2>Order total</h2>
+                        <span>{{ cart_quantity }} item{{ cart_quantity|pluralize }}</span>
+                    </header>
+
+                    <ul class="order-mini-list">
+                        {% for item in items %}
+                            {% include "orders/partials/mini_item.html" with item=item %}
+                        {% endfor %}
+                    </ul>
+
+                    {% include "orders/partials/totals.html" with subtotal=cart_total total=cart_total %}
+
+                    <form method="post" action="{% url 'orders:place_order' %}" data-submit-once>
+                        {% csrf_token %}
+                        <input type="hidden" name="checkout_token" value="{{ checkout_token }}">
+                        <button class="btn btn--primary btn--large btn--full" type="submit" data-loading-label="Placing order…">
+                            Place order
+                        </button>
+                    </form>
+                    <p class="order-summary__note">
+                        Your cart is cleared only after the order is created successfully.
+                    </p>
+                    <a class="order-summary__link" href="{% url 'cart:detail' %}">Return to cart</a>
+                </div>
+            </aside>
+        </div>
+    </div>
+</section>
+{% endblock %}

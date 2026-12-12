@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% load static shop_format %}
+
+{% block title %}Your cart — SHOPY{% endblock %}
+{% block meta_description %}Review the products in your SHOPY shopping cart, update quantities and see your current total.{% endblock %}
+
+{% block content %}
+<section class="page-banner">
+    <div class="container">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+            <ol>
+                <li><a href="{% url 'home' %}">Home</a></li>
+                <li aria-current="page">Cart</li>
+            </ol>
+        </nav>
+        <span class="eyebrow">Your selection</span>
+        <h1>Your shopping cart</h1>
+        <p>Review your items, update quantities and continue shopping when you are ready.</p>
+    </div>
+</section>
+
+<section class="section section--tight">
+    <div class="container">
+        {% if items %}
+            <div class="cart-layout">
+                <div class="cart-items">
+                    <header class="cart-items__header">
+                        <h2>{{ cart_quantity }} item{{ cart_quantity|pluralize }} in your cart</h2>
+                        <a class="cart-items__continue" href="{% url 'products:product_list' %}">
+                            Continue shopping
+                            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M5 12h14"/>
+                                <path d="M13 6l6 6-6 6"/>
+                            </svg>
+                        </a>
+                    </header>
+
+                    <div class="cart-list">
+                        {% for item in items %}
+                            <article class="cart-item">
+                                <a class="cart-item__media" href="{{ item.product.get_absolute_url }}">
+                                    <img
+                                        class="cart-item__image"
+                                        src="{{ item.product.image_url }}"
+                                        alt="{{ item.product.name }}"
+                                        width="200"
+                                        height="150"
+                                        loading="lazy"
+                                        onerror="this.onerror=null;this.src='{% static 'img/product-placeholder.svg' %}';"
+                                    >
+                                </a>
+
+                                <div class="cart-item__details">
+                                    <a class="cart-item__category" href="{% url 'products:product_list' %}?category={{ item.product.category.slug }}">
+                                        {{ item.product.category.name }}
+                                    </a>
+                                    <h3 class="cart-item__title">
+                                        <a href="{{ item.product.get_absolute_url }}">{{ item.product.name }}</a>
+                                    </h3>
+                                    <p class="cart-item__price">{{ item.product.price|currency }} each</p>
+                                    <p class="cart-item__stock">{{ item.product.availability_label }}</p>
+                                </div>
+
+                                <div class="cart-item__controls">
+                                    <form class="cart-quantity" method="post" action="{% url 'cart:update' item.product.pk %}">
+                                        {% csrf_token %}
+                                        <label class="cart-quantity__label" for="cart-quantity-{{ item.product.pk }}">Quantity</label>
+                                        <div class="cart-quantity__row">
+                                            <input
+                                                class="form-input cart-quantity__input"
+                                                id="cart-quantity-{{ item.product.pk }}"
+                                                type="number"
+                                                name="quantity"
+                                                value="{{ item.quantity }}"
+                                                min="1"
+                                                max="{{ item.product.stock_quantity }}"
+                                                inputmode="numeric"
+                                            >
+                                            <button class="btn btn--ghost btn--small" type="submit">Update</button>
+                                        </div>
+                                    </form>
+
+                                    <form class="cart-remove" method="post" action="{% url 'cart:remove' item.product.pk %}">
+                                        {% csrf_token %}
+                                        <button class="cart-remove__button" type="submit">
+                                            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                                <path d="M4 7h16"/>
+                                                <path d="M9 7V5h6v2"/>
+                                                <path d="M6 7l1 13h10l1-13"/>
+                                                <path d="M10 11v6"/>
+                                                <path d="M14 11v6"/>
+                                            </svg>
+                                            Remove
+                                        </button>
+                                    </form>
+                                </div>
+
+                                <div class="cart-item__subtotal">
+                                    <span>Subtotal</span>
+                                    <strong>{{ item.subtotal|currency }}</strong>
+                                </div>
+                            </article>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <aside class="cart-summary" aria-labelledby="cart-summary-heading">
+                    <h2 id="cart-summary-heading">Cart summary</h2>
+                    <dl class="cart-summary__rows">
+                        <div class="cart-summary__row">
+                            <dt>Items</dt>
+                            <dd>{{ cart_quantity }}</dd>
+                        </div>
+                        <div class="cart-summary__row">
+                            <dt>Cart total</dt>
+                            <dd>{{ cart_total|currency }}</dd>
+                        </div>
+                    </dl>
+                    <p class="cart-summary__note">
+                        Totals use the current catalogue prices for the quantities in your cart.
+                    </p>
+                    <div class="cart-summary__actions">
+                        {% if user.is_authenticated %}
+                            <a class="btn btn--primary btn--large btn--full" href="{% url 'orders:checkout' %}">Proceed to checkout</a>
+                        {% else %}
+                            <a class="btn btn--primary btn--large btn--full" href="{% url 'accounts:login' %}?next={% url 'orders:checkout' %}">Sign in to checkout</a>
+                        {% endif %}
+                        <a class="btn btn--ghost btn--full" href="{% url 'products:product_list' %}">Continue shopping</a>
+                    </div>
+                    <p class="cart-summary__hint">
+                        You will review your shipping details and order total before placing the order.
+                    </p>
+                </aside>
+            </div>
+        {% else %}
+            <div class="empty-state">
+                <span class="empty-state__icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M6 7h12l-1 13H7z"/>
+                        <path d="M9 7V5a3 3 0 0 1 6 0v2"/>
+                    </svg>
+                </span>
+                <h2>Your cart is empty</h2>
+                <p>Explore the SHOPY catalogue and add something you love to get started.</p>
+                <div class="empty-state__actions">
+                    <a class="btn btn--primary" href="{% url 'products:product_list' %}">Start shopping</a>
+                    <a class="btn btn--ghost" href="{% url 'home' %}">Back to home</a>
+                </div>
+            </div>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}
