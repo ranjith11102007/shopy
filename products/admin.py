@@ -1,4 +1,6 @@
 """Admin configuration for the SHOPY catalogue."""
+from import_export import resources
+from import_export.admin import ImportExportModelAdmin
 
 from django.contrib import admin
 from django.db.models import Count, Q
@@ -7,6 +9,34 @@ from django.utils.html import format_html
 
 from .forms import ProductAdminForm
 from .models import PRODUCT_PLACEHOLDER, Category, Product
+
+
+class ProductResource(resources.ModelResource):
+    """Resource for importing/exporting Product data.
+
+    Category is matched by name (not ID) so CSV can use readable names.
+    Slug is optional — the model auto-generates a unique slug on save.
+    """
+
+    class Meta:
+        model = Product
+        fields = (
+            "name",
+            "price",
+            "description",
+            "stock_quantity",
+            "is_active",
+            "category",
+            "slug",
+        )
+
+
+class CategoryResource(resources.ModelResource):
+    """Resource for importing/exporting Category data."""
+
+    class Meta:
+        model = Category
+        fields = ("name", "slug")
 
 
 @admin.register(Category)
@@ -31,8 +61,9 @@ class CategoryAdmin(admin.ModelAdmin):
 
 
 @admin.register(Product)
-class ProductAdmin(admin.ModelAdmin):
+class ProductAdmin(ImportExportModelAdmin):
     form = ProductAdminForm
+    resource_class = ProductResource
     list_display = (
         "image_preview",
         "name",
@@ -51,6 +82,7 @@ class ProductAdmin(admin.ModelAdmin):
     list_per_page = 25
     prepopulated_fields = {"slug": ("name",)}
     readonly_fields = ("image_preview", "created_at", "updated_at")
+
     fieldsets = (
         (
             "Product information",

@@ -45,6 +45,10 @@ class Order(models.Model):
         FAILED = "payment_failed", "Payment failed"
         CANCELLED = "payment_cancelled", "Payment cancelled"
 
+    class PaymentMethod(models.TextChoices):
+        RAZORPAY = "razorpay", "Razorpay (online)"
+        COD = "cod", "Cash on delivery"
+
     order_number = models.CharField(max_length=24, unique=True, editable=False)
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -82,6 +86,11 @@ class Order(models.Model):
         max_length=20,
         choices=PaymentStatus.choices,
         default=PaymentStatus.PENDING,
+    )
+    payment_method = models.CharField(
+        max_length=20,
+        choices=PaymentMethod.choices,
+        default=PaymentMethod.RAZORPAY,
     )
 
     # Server-side idempotency key. The browser never supplies prices or totals;
@@ -148,8 +157,14 @@ class Order(models.Model):
         return self.payment_status == self.PaymentStatus.SUCCESSFUL
 
     @property
+    def is_cod(self):
+        return self.payment_method == self.PaymentMethod.COD
+
+    @property
     def can_start_payment(self):
         """Return whether a new payment attempt may be started safely."""
+        if self.is_cod:
+            return False
         return not self.is_paid and self.status != self.Status.CANCELLED
 
 

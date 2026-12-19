@@ -10,6 +10,12 @@ PHONE_ALLOWED = re.compile(r"^\+?[0-9()\-\s]+$")
 POSTAL_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 \-]{1,10}[A-Za-z0-9]$")
 
 
+PAYMENT_METHOD_CHOICES = [
+    ("razorpay", "Pay online (Razorpay - Test Mode)"),
+    ("cod", "Cash on delivery"),
+]
+
+
 class CheckoutForm(forms.Form):
     """Collect the minimum shipping information needed to fulfil an order."""
 
@@ -117,6 +123,22 @@ class CheckoutForm(forms.Form):
             }
         ),
     )
+    payment_method = forms.ChoiceField(
+        label="Payment method",
+        choices=PAYMENT_METHOD_CHOICES,
+        initial="razorpay",
+        required=False,
+        widget=forms.RadioSelect(
+            attrs={"class": "form-radio"}
+        ),
+    )
+
+    def clean_payment_method(self):
+        value = (self.cleaned_data.get("payment_method") or "razorpay").strip()
+        valid = {choice for choice, _ in PAYMENT_METHOD_CHOICES}
+        if value not in valid:
+            raise forms.ValidationError("Select a valid payment method.")
+        return value
 
     def clean_full_name(self):
         value = self.cleaned_data["full_name"].strip()

@@ -69,6 +69,21 @@
                         </div>
                     </section>
 
+                    <section class="checkout-section" aria-labelledby="payment-heading">
+                        <header class="checkout-section__header">
+                            <h2 id="payment-heading">Payment method</h2>
+                            <p>Choose how you want to pay for this order.</p>
+                        </header>
+                        <div class="checkout-fields">
+                            <div class="form-field form-field--full">
+                                {{ form.payment_method }}
+                                {% if form.payment_method.errors %}
+                                    <div class="field-error" role="alert">{{ form.payment_method.errors }}</div>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </section>
+
                     <div class="checkout-actions">
                         <a class="btn btn--ghost btn--large" href="{% url 'cart:detail' %}">Back to cart</a>
                         <button class="btn btn--primary btn--large" type="submit">Continue to review</button>

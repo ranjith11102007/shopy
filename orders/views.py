@@ -260,11 +260,17 @@ def place_order(request):
         return redirect("orders:checkout_review")
 
     _finish_checkout_session(request, order)
-    messages.success(
-        request,
-        f"Order {order.order_number} was placed successfully. "
-        "Payment remains pending.",
-    )
+    if order.is_cod:
+        messages.success(
+            request,
+            f"Order {order.order_number} was placed successfully. Cash on delivery selected.",
+        )
+    else:
+        messages.success(
+            request,
+            f"Order {order.order_number} was placed successfully. "
+            "Payment remains pending.",
+        )
     return redirect(
         "orders:confirmation",
         order_number=order.order_number,
@@ -438,6 +444,12 @@ def payment_page(request, order_number):
         )
     if order.status == Order.Status.CANCELLED:
         messages.error(request, "This order was cancelled and cannot be paid.")
+        return redirect(
+            "orders:order_detail",
+            order_number=order.order_number,
+        )
+    if order.is_cod:
+        messages.info(request, "This order uses cash on delivery. No online payment is required.")
         return redirect(
             "orders:order_detail",
             order_number=order.order_number,
