@@ -28,6 +28,7 @@ from .zip_import import (
     _validate_zip_member,
     build_preview,
     execute_import,
+    natural_sort_key,
     parse_zip_file,
 )
 
@@ -56,6 +57,17 @@ def jpeg_bytes(color="blue", size=(20, 15)):
     buffer = io.BytesIO()
     Image.new("RGB", size, color).save(buffer, format="JPEG")
     return buffer.getvalue()
+
+
+def webp_bytes(color="red", size=(12, 12)):
+    buffer = io.BytesIO()
+    Image.new("RGB", size, color).save(buffer, format="WEBP")
+    return buffer.getvalue()
+
+
+def stored_bytes(product):
+    with product.image.storage.open(product.image.name, "rb") as handle:
+        return handle.read()
 
 
 def csv_bytes(headers, rows):
@@ -645,6 +657,297 @@ class ZipImporterTests(TestCase):
         self.assertEqual(summary["products_failed"], 0)
         self.assertTrue(Product.objects.get(slug="remote").image.name)
 
+    def test_natural_sort_key_orders_numbers_correctly(self):
+        names = ["image10.png", "image2.png", "image1.png", "image11.png"]
+        self.assertEqual(
+            sorted(names, key=lambda name: (natural_sort_key(name), name)),
+            ["image1.png", "image2.png", "image10.png", "image11.png"],
+        )
+
+    def test_sequential_auto_assignment_follows_csv_order(self):
+        images = {
+            "images/image1.png": png_bytes("red"),
+            "images/image2.png": png_bytes("blue"),
+            "images/image10.png": png_bytes("yellow"),
+        }
+        summary = self.parse_and_import(
+            build_zip(
+                categories=[["Cat", "cat"]],
+                products=[
+                    product_row("First", "Cat", "first"),
+                    product_row("Second", "Cat", "second"),
+                    product_row("Third", "Cat", "third"),
+                ],
+                images=images,
+            )
+        )
+        self.assertEqual(summary["images_saved"], 3)
+        self.assertEqual(summary["images_failed"], 0)
+        self.assertEqual(summary["images_unused"], 0)
+        self.assertEqual(
+            stored_bytes(Product.objects.get(slug="first")), images["images/image1.png"]
+        )
+        self.assertEqual(
+            stored_bytes(Product.objects.get(slug="second")),
+            images["images/image2.png"],
+        )
+        self.assertEqual(
+            stored_bytes(Product.objects.get(slug="third")),
+            images["images/image10.png"],
+        )
+
+    def test_explicit_image_is_reserved_before_auto_assignment(self):
+        images = {"a.png": png_bytes("red"), "b.png": png_bytes("blue")}
+        summary = self.parse_and_import(
+            build_zip(
+                categories=[["Cat", "cat"]],
+                products=[
+                    product_row("Explicit", "Cat", "explicit", "b.png"),
+                    product_row("Auto", "Cat", "auto"),
+                ],
+                images=images,
+            )
+        )
+        self.assertEqual(summary["images_saved"], 2)
+        self.assertEqual(summary["images_unused"], 0)
+        self.assertEqual(
+            stored_bytes(Product.objects.get(slug="explicit")), images["b.png"]
+        )
+        self.assertEqual(stored_bytes(Product.objects.get(slug="auto")), images["a.png"])
+
+    def test_auto_assignment_with_nested_folders_and_arbitrary_names(self):
+        webp = webp_bytes("green")
+        images = {
+            "z/deep/photo.webp": webp,
+            "a/odd folder/thing.png": png_bytes("purple"),
+        }
+        summary = self.parse_and_import(
+            build_zip(
+                categories=[["Cat", "cat"]],
+                products=[
+                    product_row("One", "Cat", "one"),
+                    product_row("Two", "Cat", "two"),
+                ],
+                images=images,
+            )
+        )
+        self.assertEqual(summary["images_saved"], 2)
+        self.assertEqual(
+            stored_bytes(Product.objects.get(slug="one")),
+            images["a/odd folder/thing.png"],
+        )
+        self.assertEqual(stored_bytes(Product.objects.get(slug="two")), webp)
+
+    def test_auto_assignment_supports_all_image_formats(self):
+        images = {
+            "one.jpg": jpeg_bytes(),
+            "two.jpeg": jpeg_bytes("green"),
+            "three.png": png_bytes(),
+            "four.webp": webp_bytes(),
+        }
+        summary = self.parse_and_import(
+            build_zip(
+                categories=[["Cat", "cat"]],
+                products=[
+                    product_row(f"Item {i}", "Cat", f"item-{i}") for i in range(1, 5)
+                ],
+                images=images,
+            )
+        )
+        self.assertEqual(summary["images_saved"], 4)
+        self.assertEqual(summary["images_failed"], 0)
+        self.assertEqual(
+            {
+                Path(product.image.name).suffix
+                for product in Product.objects.all()
+            },
+            {".jpg", ".png", ".webp"},
+        )
+        self.assertTrue(all(product.image.name for product in Product.objects.all()))
+
+    def test_more_products_than_images_leaves_extra_products_without_images(self):
+        summary = self.parse_and_import(
+            build_zip(
+                categories=[["Cat", "cat"]],
+                products=[
+                    product_row(f"Item {i}", "Cat", f"item-{i}") for i in range(1, 5)
+                ],
+                images={"a.png": png_bytes(), "b.png": png_bytes("blue")},
+            )
+        )
+        self.assertEqual(summary["products_created"], 4)
+        self.assertEqual(summary["products_failed"], 0)
+        self.assertEqual(summary["images_saved"], 2)
+        self.assertEqual(summary["images_skipped"], 2)
+        self.assertEqual(summary["images_failed"], 0)
+        self.assertEqual(summary["images_unused"], 0)
+        self.assertTrue(Product.objects.get(slug="item-1").image.name)
+        self.assertTrue(Product.objects.get(slug="item-2").image.name)
+        self.assertFalse(Product.objects.get(slug="item-3").image.name)
+        self.assertFalse(Product.objects.get(slug="item-4").image.name)
+
+    def test_more_images_than_products_reports_unused_images(self):
+        images = {
+            "image1.png": png_bytes(),
+            "image2.png": png_bytes("blue"),
+            "image3.png": png_bytes("red"),
+            "image4.webp": webp_bytes(),
+        }
+        summary = self.parse_and_import(
+            build_zip(
+                categories=[["Cat", "cat"]],
+                products=[
+                    product_row("One", "Cat", "one"),
+                    product_row("Two", "Cat", "two"),
+                ],
+                images=images,
+            )
+        )
+        self.assertEqual(summary["images_saved"], 2)
+        self.assertEqual(summary["images_unused"], 2)
+        self.assertEqual(
+            summary["unused_images"], ["image3.png", "image4.webp"]
+        )
+        self.assertEqual(
+            stored_bytes(Product.objects.get(slug="one")), images["image1.png"]
+        )
+
+    def test_auto_assignment_replaces_existing_product_image(self):
+        first = build_zip(
+            categories=[["Tech", "tech"]],
+            products=[product_row("Phone", "Tech", "phone", "old.png")],
+            images={"old.png": png_bytes("red")},
+        )
+        self.parse_and_import(first)
+        old_name = Product.objects.get(slug="phone").image.name
+
+        summary = self.parse_and_import(
+            build_zip(
+                products=[product_row("Phone", "Tech", "phone")],
+                images={"fresh.png": png_bytes("blue")},
+            )
+        )
+        phone = Product.objects.get(slug="phone")
+        self.assertEqual(summary["products_updated"], 1)
+        self.assertEqual(summary["images_replaced"], 1)
+        self.assertEqual(Product.objects.count(), 1)
+        self.assertNotEqual(phone.image.name, old_name)
+        self.assertFalse(phone.image.storage.exists(old_name))
+        self.assertEqual(stored_bytes(phone), png_bytes("blue"))
+
+    def test_repeated_imports_update_images_without_duplicating_products(self):
+        self.parse_and_import(
+            build_zip(
+                categories=[["Cat", "cat"]],
+                products=[
+                    product_row("One", "Cat", "one"),
+                    product_row("Two", "Cat", "two"),
+                ],
+                images={"a.png": png_bytes("red"), "b.png": png_bytes("blue")},
+            )
+        )
+        summary = self.parse_and_import(
+            build_zip(
+                products=[
+                    product_row("One", "Cat", "one"),
+                    product_row("Two", "Cat", "two"),
+                ],
+                images={"c.png": png_bytes("yellow"), "d.png": png_bytes("purple")},
+            )
+        )
+        self.assertEqual(summary["products_created"], 0)
+        self.assertEqual(summary["products_updated"], 2)
+        self.assertEqual(summary["images_replaced"], 2)
+        self.assertEqual(Product.objects.count(), 2)
+        self.assertEqual(stored_bytes(Product.objects.get(slug="one")), png_bytes("yellow"))
+        self.assertEqual(stored_bytes(Product.objects.get(slug="two")), png_bytes("purple"))
+
+    def test_explicit_image_may_be_shared_by_multiple_products(self):
+        shared = png_bytes("red")
+        summary = self.parse_and_import(
+            build_zip(
+                categories=[["Cat", "cat"]],
+                products=[
+                    product_row("One", "Cat", "one", "shared.png"),
+                    product_row("Two", "Cat", "two", "shared.png"),
+                ],
+                images={"shared.png": shared},
+            )
+        )
+        self.assertEqual(summary["images_saved"], 2)
+        self.assertEqual(summary["images_unused"], 0)
+        self.assertEqual(stored_bytes(Product.objects.get(slug="one")), shared)
+        self.assertEqual(stored_bytes(Product.objects.get(slug="two")), shared)
+
+    def test_auto_assignment_storage_failure_is_reported_and_image_unused(self):
+        with patch(
+            "django.core.files.storage.FileSystemStorage.save",
+            side_effect=OSError("storage unavailable"),
+        ):
+            summary = self.parse_and_import(
+                build_zip(
+                    categories=[["Cat", "cat"]],
+                    products=[product_row("Disk", "Cat", "disk")],
+                    images={"photo.png": png_bytes()},
+                )
+            )
+        self.assertEqual(summary["products_created"], 1)
+        self.assertEqual(summary["images_failed"], 1)
+        self.assertEqual(summary["images_saved"], 0)
+        self.assertEqual(summary["images_unused"], 1)
+        self.assertFalse(Product.objects.get(slug="disk").image.name)
+        self.assertTrue(any("auto-assigned image" in e for e in summary["errors"]))
+        self.assertTrue(any("Disk" in e for e in summary["errors"]))
+
+    def test_failed_product_row_reports_its_explicit_image_as_unused(self):
+        summary = self.parse_and_import(
+            build_zip(
+                products=[product_row("Missing Cat", "Unknown", "missing-cat", "x.png")],
+                images={"x.png": png_bytes()},
+            )
+        )
+        self.assertEqual(summary["products_failed"], 1)
+        self.assertEqual(summary["images_unused"], 1)
+        self.assertEqual(summary["unused_images"], ["x.png"])
+
+    def test_preview_shows_expected_assignment_without_consuming_images(self):
+        parsed = self.parse(
+            build_zip(
+                categories=[["Cat", "cat"]],
+                products=[
+                    product_row("Explicit", "Cat", "explicit", "b.png"),
+                    product_row("Auto", "Cat", "auto"),
+                ],
+                images={"a.png": png_bytes(), "b.png": png_bytes("blue")},
+            )
+        )
+        preview = build_preview(parsed)
+        self.assertEqual(preview["image_order"], ["a.png", "b.png"])
+        self.assertEqual(preview["products"][0]["assigned_image"], "b.png")
+        self.assertEqual(preview["products"][1]["assigned_image"], "a.png")
+        self.assertEqual(build_preview(parsed)["products"], preview["products"])
+
+    def test_https_image_does_not_consume_a_local_image(self):
+        with patch("products.zip_import._download_https_image", return_value=png_bytes("red")):
+            summary = self.parse_and_import(
+                build_zip(
+                    categories=[["Cat", "cat"]],
+                    products=[
+                        product_row(
+                            "Remote",
+                            "Cat",
+                            "remote",
+                            "https://cdn.example.com/photo.png",
+                        ),
+                        product_row("Local", "Cat", "local"),
+                    ],
+                    images={"a.png": png_bytes("blue")},
+                )
+            )
+        self.assertEqual(summary["images_saved"], 2)
+        self.assertEqual(summary["images_unused"], 0)
+        self.assertEqual(stored_bytes(Product.objects.get(slug="local")), png_bytes("blue"))
+
     def test_original_csv_importer_still_works(self):
         from tablib import Dataset
 
@@ -707,6 +1010,32 @@ class ZipAdminViewTests(TestCase):
 
         self.assertTrue(Category.objects.filter(name="ViewCat").exists())
         self.assertTrue(Product.objects.filter(slug="viewproduct").exists())
+
+    def test_admin_summary_displays_unused_images(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        self.client.force_login(self.user)
+        with patch.object(
+            ProductAdmin, "_job_dir", staticmethod(lambda token: TEST_JOB_ROOT / token)
+        ):
+            upload = SimpleUploadedFile(
+                "products.zip",
+                build_zip(
+                    categories=[["ViewCat", "viewcat"]],
+                    products=[product_row("ViewProduct", "ViewCat", "viewproduct")],
+                    images={"a.png": png_bytes(), "unused.png": png_bytes("blue")},
+                ),
+                content_type="application/zip",
+            )
+            self.client.post(self.url, {"action": "preview", "zip_file": upload})
+            token = self.client.session["shopy_zip_import_job"]["token"]
+            response = self.client.post(
+                self.url, {"action": "confirm", "token": token}, follow=True
+            )
+
+        self.assertContains(response, "Images unused")
+        self.assertContains(response, "unused.png")
+        self.assertTrue(Product.objects.get(slug="viewproduct").image.name)
 
     def test_admin_requires_superuser_permission(self):
         user = get_user_model().objects.create_user(

@@ -15,14 +15,14 @@ shop-import.zip
 ├── categories.csv        (optional — omit when no categories need creating/updating)
 ├── products.csv          (required)
 └── images/               (optional — any folder name, nested folders allowed)
-    ├── any-name.jpg
-    └── subfolder/other-name.webp
+    ├── image1.jpg
+    ├── image2.png
+    └── subfolder/image10.webp
 ```
 
 - Category names, product names, slugs and image filenames are **never hardcoded**. Use whatever names you want.
-- The `image_url` column in `products.csv` decides which image belongs to which product.
-- `image_url` can be a **relative path inside the ZIP** (`images/photo.png`) or an **HTTPS URL** (`https://.../photo.jpg`).
-- Relative paths are normalized before matching: `./` prefixes, backslashes, URL escaping, letter case and extra folder depth are handled.
+- There is no fixed product count or fixed image folder name.
+- You can leave `image_url` blank for every product and let SHOPY assign images automatically in CSV order.
 
 ## CSV formats
 
@@ -39,7 +39,8 @@ Home & Living,
 ```csv
 name,price,description,stock_quantity,category,slug,image_url
 Wireless Mouse,25.00,"A compact mouse",5,Electronics,wireless-mouse,images/mouse.png
-Ceramic Mug,12.50,"A handmade mug",10,Home & Living,,images/mug.jpg
+Ceramic Mug,12.50,"A handmade mug",10,Home & Living,,
+Desk Lamp,18.00,"A bright lamp",7,Home & Living,,
 ```
 
 Rules:
@@ -50,8 +51,21 @@ Rules:
 - `slug`: leave blank to auto-generate from the name.
 - `category`: must already exist or be created in `categories.csv` in the same ZIP.
 - `image_url`: blank, a relative ZIP path, or an HTTPS URL. JPG/JPEG/PNG/WebP only.
-- Blank `image_url` on an update **preserves the current image**.
 - A missing or invalid image is **reported for that product** but does not discard the product row.
+
+## Automatic one-to-one image assignment
+
+Image assignment uses this priority:
+
+1. **Explicit `image_url`** — if it contains a valid ZIP path or HTTPS URL, that image is used.
+2. **Blank `image_url`** — the next available image is assigned automatically.
+3. If no image is available, the product still imports; an existing image is preserved and a new product stays imageless.
+
+Images are collected from the whole ZIP (any folder, nested folders included) and sorted **naturally and deterministically**: `image1`, `image2`, `image10` — not alphabetical `image1`, `image10`, `image2`. The full relative path is the tie-breaker, so the order is identical on every import.
+
+Explicit references are **reserved before** automatic assignment. This means an image named in `image_url` is never silently handed to another product. An image is assigned to at most one product automatically; two products may deliberately reference the same image if both `image_url` cells name it.
+
+Extra images are fine — they are listed as **unused** in the summary. Extra products are fine too — products without an available image import normally.
 
 ## How products are matched
 
@@ -60,8 +74,9 @@ Rules:
 - If a slug is blank, a single exact name match is updated safely. If several products share the name, the row is reported for you to add a slug — it is never silently overwritten.
 - Products/categories absent from a new ZIP are **never deleted**.
 - `categories.csv` reuses categories by exact name (case-insensitive fallback) so re-imports do not create duplicates.
+- Existing products are only changed when the CSV value differs.
 
-## How images are matched (in order)
+## Explicit image path matching (in order)
 
 1. Exact normalized relative path (case-insensitive, separators and `./` normalized).
 2. Suffix match — the CSV path is the tail of a deeper ZIP path (e.g. CSV `images/a.png`, ZIP `uploads/2026/images/a.png`).
@@ -71,15 +86,16 @@ If several ZIP files share the same basename, use the full relative path in `ima
 
 ## Workflow and summary
 
-1. **Validate and preview** — the ZIP is parsed in memory; nothing is written to the database. You see counts, warnings and errors.
+1. **Validate and preview** — the ZIP is parsed in memory; nothing is written to the database. The preview shows the exact image each product will receive.
 2. **Import now** — confirmed imports run per-row in database transactions; image failures are isolated to the image only.
 3. An **import summary** shows:
 
    - Products created / updated / skipped / failed
-   - **Images saved** — new products that received an image
-   - **Images replaced** — existing products whose image was explicitly replaced
-   - **Images skipped** — rows with a blank `image_url` (existing image preserved)
+   - **Images saved** — products that received an image (new or previously without one)
+   - **Images replaced** — products whose existing image was replaced (explicitly or automatically)
+   - **Images skipped** — rows with no image available and no explicit reference (existing image preserved)
    - **Images failed** — image was missing, invalid or could not be stored
+   - **Images unused** — valid ZIP images that were not attached to any product (names are listed)
 
    An image is counted as saved/replaced only after storage confirms the file and the `ImageField` has been updated. Errors name the affected product and image path.
 
@@ -87,7 +103,7 @@ If several ZIP files share the same basename, use the full relative path in `ima
 
 - Local images are read directly from the ZIP (never extracted to disk) and validated with Pillow before saving.
 - HTTPS images are downloaded with timeouts, redirect validation, size limits and public-host checks (private/internal addresses are rejected).
-- Saved filenames are slug + random suffix to avoid collisions; no temporary filesystem path is ever stored in the database.
+- Saved filenames are slug + random suffix under `products/` to avoid collisions; no temporary filesystem path is ever stored in the database.
 - Images are written through the product `ImageField` using Django's configured storage backend. In production, set the existing B2/S3-compatible media environment variables in Render so images persist; the importer does not rely on Render's temporary filesystem.
 - Replaced images are removed from the same storage backend only after the database change commits.
 

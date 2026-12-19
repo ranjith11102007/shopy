@@ -11,6 +11,12 @@ Image handling is outcome-based: the summary reflects what actually happened to
 each ImageField (saved, replaced, skipped or failed), not merely what the CSV
 claimed. A failed image is reported per product and never rolls back the
 product data itself.
+
+Images may be referenced explicitly in ``image_url``. When that column is blank,
+the importer automatically assigns the next unused image from the ZIP, in a
+deterministic natural-sorted order (image2 before image10). Explicitly
+referenced files are reserved first, so an image is never handed to two
+products automatically.
 """
 
 from __future__ import annotations
@@ -104,6 +110,69 @@ class ProductOutcome:
     error: str = ""
 
 
+def natural_sort_key(value: str) -> tuple:
+    """Return a deterministic key where ``image2`` sorts before ``image10``."""
+    tokens = re.split(r"(\d+)", value.casefold())
+    return tuple(
+        (1, int(token), "") if token.isdigit() else (0, 0, token)
+        for token in tokens
+    )
+
+
+@dataclass(frozen=True)
+class _ImageSource:
+    data: bytes
+    name: str
+    local_name: str = ""
+
+
+class _ImageAssigner:
+    """Reserve explicit images and hand out the rest once, in natural order."""
+
+    def __init__(self, images: dict[str, bytes]):
+        self.images = images
+        self.image_index = _build_image_index(images)
+        self.ordered = sorted(images, key=lambda name: (natural_sort_key(name), name))
+        self.reserved: set[str] = set()
+        self.attached: set[str] = set()
+
+    def reserve_explicit(self, rows: list[dict]) -> None:
+        """Claim locally referenced images before automatic assignment starts."""
+        for row in rows:
+            image_url = row.get("image_url", "")
+            if not image_url or image_url.casefold().startswith("https://"):
+                continue
+            try:
+                name = _locate_local_image(image_url, self.images, self.image_index)
+            except ZipImportRowError:
+                # The row itself reports this error during the real import.
+                continue
+            self.reserved.add(name)
+
+    def resolve_explicit(self, image_url: str) -> _ImageSource:
+        if image_url.casefold().startswith("https://"):
+            data = _download_https_image(image_url)
+            name = PurePosixPath(urlparse(image_url).path).name or "product-image.jpg"
+            return _ImageSource(data, name)
+        name = _locate_local_image(image_url, self.images, self.image_index)
+        self.reserved.add(name)
+        return _ImageSource(self.images[name], name, name)
+
+    def next_auto(self) -> _ImageSource | None:
+        for name in self.ordered:
+            if name not in self.reserved:
+                self.reserved.add(name)
+                return _ImageSource(self.images[name], name, name)
+        return None
+
+    def mark_attached(self, source: _ImageSource) -> None:
+        if source.local_name:
+            self.attached.add(source.local_name)
+
+    def unused(self) -> list[str]:
+        return [name for name in self.ordered if name not in self.attached]
+
+
 class _NoRedirectHandler(HTTPRedirectHandler):
     """Let the importer validate each redirect target manually."""
 
@@ -191,8 +260,23 @@ def parse_zip_file(path) -> ParsedZip:
     return parsed
 
 
+def _preview_image_plan(parsed: ParsedZip) -> list[str]:
+    """Simulate assignment order without changing the database or the job."""
+    assigner = _ImageAssigner(parsed.images)
+    assigner.reserve_explicit(parsed.products)
+    plan: list[str] = []
+    for row in parsed.products:
+        if row["image_url"]:
+            plan.append(row["image_url"])
+            continue
+        source = assigner.next_auto()
+        plan.append(source.name if source else "(none available)")
+    return plan
+
+
 def build_preview(parsed: ParsedZip) -> dict:
     """Return a JSON-serializable preview of a validated ZIP."""
+    plan = _preview_image_plan(parsed)
     return {
         "categories": [
             {"name": row["name"], "slug": row["slug"] or "(generated)"}
@@ -204,12 +288,14 @@ def build_preview(parsed: ParsedZip) -> dict:
                 "category": row["category"],
                 "slug": row["slug"] or "(generated)",
                 "image_url": row["image_url"] or "(none)",
+                "assigned_image": plan[index],
             }
-            for row in parsed.products
+            for index, row in enumerate(parsed.products)
         ],
         "category_count": len(parsed.categories),
         "product_count": len(parsed.products),
         "image_count": len(parsed.images),
+        "image_order": _ImageAssigner(parsed.images).ordered,
         "warnings": parsed.warnings,
         "errors": parsed.errors,
         "can_import": not parsed.errors,
@@ -229,10 +315,13 @@ def execute_import(parsed: ParsedZip) -> dict:
         "images_replaced": 0,
         "images_skipped": 0,
         "images_failed": 0,
+        "images_unused": 0,
+        "unused_images": [],
         "errors": [],
     }
 
-    image_index = _build_image_index(parsed.images)
+    assigner = _ImageAssigner(parsed.images)
+    assigner.reserve_explicit(parsed.products)
 
     for index, row in enumerate(parsed.categories, start=1):
         try:
@@ -248,7 +337,7 @@ def execute_import(parsed: ParsedZip) -> dict:
     for index, row in enumerate(parsed.products, start=1):
         label = f"products.csv row {index} ({row['name']})"
         try:
-            outcome = _import_product_row(row, parsed.images, image_index)
+            outcome = _import_product_row(row, assigner)
         except ZipImportRowError as exc:
             summary["products_failed"] += 1
             if row["image_url"]:
@@ -280,6 +369,9 @@ def execute_import(parsed: ParsedZip) -> dict:
             summary["images_failed"] += 1
             summary["errors"].append(f"{label}: {image.error}")
 
+    unused = assigner.unused()
+    summary["images_unused"] = len(unused)
+    summary["unused_images"] = unused
     return summary
 
 
@@ -564,68 +656,89 @@ def _match_product(row: dict) -> tuple[Product, bool]:
     return Product(name=name), True
 
 
-def _import_product_row(
-    row: dict, images: dict[str, bytes], image_index: dict[str, list[str]]
-) -> ProductOutcome:
-    """Save one product and attach its image, reporting the real outcome."""
+def _import_product_row(row: dict, assigner: _ImageAssigner) -> ProductOutcome:
+    """Save one product and attach its explicit or automatically assigned image."""
     image_url = row.get("image_url", "")
     orphan_name = ""
     pending_delete: tuple[object, str] | None = None
+
+    def store_image(product: Product, created: bool, source: _ImageSource) -> ImageOutcome:
+        nonlocal orphan_name, pending_delete
+        extension = _detect_image_extension(source.data, source.name)
+        safe_filename = f"{product.slug or 'product'}-{uuid4().hex[:10]}{extension}"
+        content = ContentFile(source.data, name=safe_filename)
+        validate_product_image(content)
+        content.seek(0)
+
+        previous = "" if created else product.image.name
+        product.image.save(safe_filename, content, save=False)
+        orphan_name = product.image.name
+        product.save(update_fields=["image"])
+
+        stored_name = product.image.name
+        if not stored_name or not product.image.storage.exists(stored_name):
+            raise ZipImportRowError("storage did not confirm the saved image")
+        orphan_name = ""
+
+        assigner.mark_attached(source)
+        status = "replaced" if previous else "saved"
+        if previous and previous != stored_name:
+            pending_delete = (product.image.storage, previous)
+        return ImageOutcome(status, stored_name)
+
+    def fail_image(label: str, exc: Exception) -> ImageOutcome:
+        nonlocal orphan_name
+        if orphan_name:
+            try:
+                Product._meta.get_field("image").storage.delete(orphan_name)
+            except Exception:  # noqa: BLE001 - best effort
+                pass
+            orphan_name = ""
+        return ImageOutcome("failed", error=f"{label}: {_error_text(exc)}")
 
     try:
         with transaction.atomic():
             category = _resolve_category(row["category"])
             product, created = _match_product(row)
 
+            tracked = ("name", "category_id", "description", "price", "stock_quantity")
+            original = {name: getattr(product, name) for name in tracked}
             product.name = row["name"]
             product.category = category
             product.description = row["description"]
             product.price = row["price"]
             product.stock_quantity = row["stock_quantity"]
-            product.save()
 
-            if not image_url:
-                image_outcome = ImageOutcome("skipped")
+            if product.pk is None:
+                product.save()
             else:
+                changed = [
+                    name for name in tracked if getattr(product, name) != original[name]
+                ]
+                if changed:
+                    product.save(update_fields=changed)
+
+            if image_url:
+                # Explicit paths (and HTTPS URLs) always win.
                 try:
                     with transaction.atomic():
-                        data, source_name = _resolve_image(
-                            image_url, images, image_index
-                        )
-                        extension = _detect_image_extension(data, source_name)
-                        safe_filename = (
-                            f"{product.slug or 'product'}-{uuid4().hex[:10]}{extension}"
-                        )
-                        content = ContentFile(data, name=safe_filename)
-                        validate_product_image(content)
-                        content.seek(0)
-
-                        previous = "" if created else product.image.name
-                        product.image.save(safe_filename, content, save=False)
-                        orphan_name = product.image.name
-                        product.save(update_fields=["image"])
-
-                        stored_name = product.image.name
-                        if not stored_name or not product.image.storage.exists(stored_name):
-                            raise ZipImportRowError(
-                                "storage did not confirm the saved image"
-                            )
-                        orphan_name = ""
-
-                        status = "replaced" if previous else "saved"
-                        image_outcome = ImageOutcome(status, stored_name)
-                        if previous and previous != stored_name:
-                            pending_delete = (product.image.storage, previous)
+                        source = assigner.resolve_explicit(image_url)
+                        image_outcome = store_image(product, created, source)
                 except Exception as exc:  # noqa: BLE001 - reported per product
-                    if orphan_name:
-                        try:
-                            product.image.storage.delete(orphan_name)
-                        except Exception:  # noqa: BLE001 - best effort
-                            pass
-                        orphan_name = ""
-                    image_outcome = ImageOutcome(
-                        "failed", error=f"image '{image_url}': {_error_text(exc)}"
-                    )
+                    image_outcome = fail_image(f"image '{image_url}'", exc)
+            else:
+                source = assigner.next_auto()
+                if source is None:
+                    # No replacement available: keep any existing image.
+                    image_outcome = ImageOutcome("skipped")
+                else:
+                    try:
+                        with transaction.atomic():
+                            image_outcome = store_image(product, created, source)
+                    except Exception as exc:  # noqa: BLE001 - reported per product
+                        image_outcome = fail_image(
+                            f"auto-assigned image '{source.name}'", exc
+                        )
 
         # Only after the outer transaction commits remove a replaced file.
         if pending_delete is not None:
@@ -648,25 +761,34 @@ def _import_product_row(
 def _resolve_image(
     image_url: str, images: dict[str, bytes], image_index: dict[str, list[str]]
 ) -> tuple[bytes, str]:
+    """Resolve an explicit image reference (kept as a small public helper)."""
     if image_url.casefold().startswith("https://"):
         data = _download_https_image(image_url)
         path = PurePosixPath(urlparse(image_url).path).name or "product-image.jpg"
         return data, path
 
+    name = _locate_local_image(image_url, images, image_index)
+    return images[name], name
+
+
+def _locate_local_image(
+    image_url: str, images: dict[str, bytes], image_index: dict[str, list[str]]
+) -> str:
+    """Find the ZIP entry for an explicit relative image path."""
     normalized = _normalize_relative_image_path(image_url)
     key = _canonical_path_key(normalized)
 
     # 1) Exact normalized path (case-insensitive, separators and ./ normalized).
     matches = sorted(image_index.get(key, []))
     if matches:
-        return images[matches[0]], matches[0]
+        return matches[0]
 
     # 2) Suffix match: CSV path is the tail of a deeper ZIP path.
     matches = sorted(
         name for name in images if _canonical_path_key(name).endswith("/" + key)
     )
     if matches:
-        return images[matches[0]], matches[0]
+        return matches[0]
 
     # 3) Basename match for arbitrary folder names.
     basename = PurePosixPath(key).name
@@ -676,7 +798,7 @@ def _resolve_image(
         if PurePosixPath(_canonical_path_key(name)).name == basename
     )
     if len(matches) == 1:
-        return images[matches[0]], matches[0]
+        return matches[0]
     if len(matches) > 1:
         raise ZipImportRowError(
             f"image_url '{image_url}' is ambiguous; use the full relative path."

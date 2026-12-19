@@ -28,7 +28,16 @@
       <p>Images replaced: <strong>{{ result.images_replaced }}</strong></p>
       <p>Images skipped: <strong>{{ result.images_skipped }}</strong></p>
       <p>Images failed: <strong>{{ result.images_failed }}</strong></p>
+      <p>Images unused: <strong>{{ result.images_unused }}</strong></p>
     </div>
+    {% if result.unused_images %}
+    <div class="help">
+      <p>Unused images left in the ZIP:</p>
+      <ul>
+        {% for image in result.unused_images %}<li>{{ image }}</li>{% endfor %}
+      </ul>
+    </div>
+    {% endif %}
     {% if result.errors %}
     <div class="errornote">
       <p>Some rows could not be imported:</p>
@@ -68,6 +77,10 @@
       Products: <strong>{{ preview.product_count }}</strong> &nbsp;|&nbsp;
       Local images: <strong>{{ preview.image_count }}</strong>
     </p>
+    <p class="help">
+      Blank <code>image_url</code> cells receive the next unused image in natural
+      filename order (image2 before image10). Explicit paths are reserved first.
+    </p>
 
     {% if preview.errors %}
     <div class="errornote">
@@ -102,7 +115,7 @@
     <h3>Products</h3>
     <table class="listing">
       <thead>
-        <tr><th>Name</th><th>Category</th><th>Slug</th><th>Image</th></tr>
+        <tr><th>Name</th><th>Category</th><th>Slug</th><th>CSV image_url</th><th>Assigned image</th></tr>
       </thead>
       <tbody>
         {% for product in preview.products %}
@@ -111,6 +124,7 @@
           <td>{{ product.category }}</td>
           <td>{{ product.slug }}</td>
           <td>{{ product.image_url }}</td>
+          <td>{{ product.assigned_image }}</td>
         </tr>
         {% endfor %}
       </tbody>
