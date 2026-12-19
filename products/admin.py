@@ -1,25 +1,52 @@
 """Admin configuration for the SHOPY catalogue."""
-from import_export import resources
-from import_export.admin import ImportExportModelAdmin
+
+import os
+import urllib.error
+import urllib.request
+from decimal import Decimal, InvalidOperation
+from io import BytesIO
+from uuid import uuid4
 
 from django.contrib import admin
+from django.core.files.base import ContentFile
 from django.db.models import Count, Q
 from django.templatetags.static import static
 from django.utils.html import format_html
+from PIL import Image, UnidentifiedImageError
+
+from import_export import fields, resources, widgets
+from import_export.admin import ImportExportModelAdmin
 
 from .forms import ProductAdminForm
-from .models import PRODUCT_PLACEHOLDER, Category, Product
+from .models import PRODUCT_PLACEHOLDER, Category, Product, _unique_slug
+from .validators import (
+    ALLOWED_IMAGE_FORMATS,
+    MAX_PRODUCT_IMAGE_DIMENSION,
+    MAX_PRODUCT_IMAGE_SIZE,
+)
 
 
 class ProductResource(resources.ModelResource):
     """Resource for importing/exporting Product data.
 
     Category is matched by name (not ID) so CSV can use readable names.
-    Slug is optional — the model auto-generates a unique slug on save.
+    Slug is optional - the model auto-generates a unique slug on save.
+    image_url is optional: when provided (http/https), the image is downloaded
+    and saved to the product during a real import (skipped during dry-run preview).
     """
+
+    category = fields.Field(
+        column_name="category",
+        attribute="category",
+        widget=widgets.ForeignKeyWidget(Category, field="name"),
+    )
+    image_url = fields.Field(column_name="image_url", attribute="image_url", readonly=True)
 
     class Meta:
         model = Product
+        import_id_fields = ("name",)
+        skip_unchanged = False
+        report_skipped = True
         fields = (
             "name",
             "price",
@@ -28,9 +55,160 @@ class ProductResource(resources.ModelResource):
             "is_active",
             "category",
             "slug",
+            "image_url",
         )
 
+    def dehydrate_image_url(self, instance):
+        """Export the current image URL/name (no secrets)."""
+        if not getattr(instance, "image", None):
+            return ""
+        try:
+            return instance.image.url
+        except Exception:
+            return instance.image.name or ""
 
+    def before_import_row(self, row, **kwargs):
+        # Normalize common header/blank cases; keep CSV backward compatible.
+        if row is None:
+            return
+        if "image_url" in row and isinstance(row["image_url"], str):
+            row["image_url"] = row["image_url"].strip()
+        # Allow blank slug/stock/is_active to fall back to model defaults.
+        for key in ("slug", "image_url"):
+            if key in row and row[key] == "":
+                row[key] = None
+
+    def before_save_instance(self, instance, row, **kwargs):
+        """Validate and stash image URL for real import; never download on dry-run."""
+        url = ""
+        if row:
+            url = (row.get("image_url") or "").strip()
+        instance._import_image_url = url or None
+
+        # Category is matched by name for convenience.
+        if row:
+            category_value = row.get("category")
+            if isinstance(category_value, str) and category_value.strip():
+                name = category_value.strip()
+                category = Category.objects.filter(name__iexact=name).first()
+                if category is None:
+                    category = Category.objects.filter(slug__iexact=name).first()
+                if category is None:
+                    raise ValueError(
+                        f"Category '{name}' was not found. Import categories first (match by name)."
+                    )
+                instance.category = category
+
+        # Validate numeric/required fields with friendly errors.
+        if row and row.get("price") not in (None, ""):
+            try:
+                price = Decimal(str(row.get("price")).strip())
+            except (InvalidOperation, ValueError):
+                raise ValueError(f"Invalid price '{row.get('price')}'. Use a number like 25.00.")
+            if price <= 0:
+                raise ValueError("Price must be greater than zero.")
+            instance.price = price
+
+        if row and row.get("stock_quantity") not in (None, ""):
+            try:
+                stock = int(str(row.get("stock_quantity")).strip())
+            except (TypeError, ValueError):
+                raise ValueError(f"Invalid stock_quantity '{row.get('stock_quantity')}'. Use a whole number.")
+            if stock < 0:
+                raise ValueError("stock_quantity cannot be negative.")
+            instance.stock_quantity = stock
+
+        # If URL provided, do a lightweight validation now (actual download happens after save on real import).
+        if instance._import_image_url:
+            _validate_image_url_format(instance._import_image_url)
+
+    def after_save_instance(self, instance, row, **kwargs):
+        """Download and attach image after a real (non-dry-run) save."""
+        url = getattr(instance, "_import_image_url", None)
+        if not url:
+            return
+        if self._is_dry_run(kwargs):
+            return
+
+        try:
+            filename, content = _download_product_image(url, instance)
+            # Save image through Django storage (B2 in production).
+            instance.image.save(filename, content, save=True)
+        except ValueError as exc:
+            # Show a clear per-row error in the admin import preview/confirm screen.
+            raise ValueError(f"image_url: {exc}") from exc
+
+
+
+
+
+
+def _validate_image_url_format(url: str) -> None:
+    """Validate an image URL string without making network requests."""
+    if not isinstance(url, str) or not url.strip():
+        return
+    value = url.strip()
+    if not (value.startswith("http://") or value.startswith("https://")):
+        raise ValueError("image_url must start with http:// or https://")
+    # Basic sanity; actual content validated after download.
+    if len(value) > 1000:
+        raise ValueError("image_url is too long.")
+
+
+def _download_product_image(url: str, instance) -> tuple[str, ContentFile]:
+    """Download and validate a product image from a public URL.
+
+    The file is fully read into memory with a hard size cap and validated with
+    Pillow before being saved through Django's storage backend.
+    """
+    _validate_image_url_format(url)
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "SHOPY-Product-Import/1.0"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            content_type = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            data = resp.read(MAX_PRODUCT_IMAGE_SIZE + 1)
+    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError) as exc:
+        raise ValueError(f"Could not download image_url: {exc}") from exc
+
+    if len(data) > MAX_PRODUCT_IMAGE_SIZE:
+        raise ValueError("Downloaded image is larger than 5 MB.")
+
+    try:
+        with Image.open(BytesIO(data)) as image:
+            image_format = (image.format or "").upper()
+            width, height = image.size
+            image.verify()
+        # reopen for load check
+        with Image.open(BytesIO(data)) as image:
+            image.load()
+            image_format = (image.format or image_format or "").upper()
+            width, height = image.size
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError, Image.DecompressionBombError) as exc:
+        raise ValueError("image_url did not return a valid JPEG, PNG, or WebP image.") from exc
+
+    if image_format not in ALLOWED_IMAGE_FORMATS:
+        raise ValueError("Only JPEG, PNG, or WebP images are supported for image_url.")
+    if width > MAX_PRODUCT_IMAGE_DIMENSION or height > MAX_PRODUCT_IMAGE_DIMENSION:
+        raise ValueError("Image dimensions are too large (max 8000px per side).")
+
+    format_to_ext = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}
+    ext = format_to_ext.get(image_format)
+    if not ext:
+        # fallback by content-type
+        ct_ext = {
+            "image/jpeg": ".jpg",
+            "image/jpg": ".jpg",
+            "image/png": ".png",
+            "image/webp": ".webp",
+        }.get(content_type)
+        ext = ct_ext or ".jpg"
+
+    base = getattr(instance, "slug", None) or _unique_slug(instance, getattr(instance, "name", "product") or "product")
+    filename = f"{base}-{uuid4().hex[:8]}{ext}"
+    return filename, ContentFile(data)
 class CategoryResource(resources.ModelResource):
     """Resource for importing/exporting Category data."""
 

@@ -50,13 +50,17 @@
             })
             .then(function (result) {
                 if (!result.ok || !result.data.checkout_url) {
-                    throw new Error((result.data && result.data.error) || "initiation_failed");
+                    var message = (result.data && result.data.error) || "The payment could not be started. Please try again.";
+                    throw new Error(message);
                 }
                 setStatus("Redirecting to Stripe Checkout…", "pending");
                 window.location.assign(result.data.checkout_url);
             })
-            .catch(function () {
-                setStatus("The payment could not be started. Please try again.", "error");
+            .catch(function (err) {
+                var message = (err && err.message && err.message !== "initiation_failed")
+                    ? err.message
+                    : "The payment could not be started. Please try again.";
+                setStatus(message, "error");
                 setBusy(false);
             });
     });
