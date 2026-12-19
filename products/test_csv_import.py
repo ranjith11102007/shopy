@@ -1,9 +1,10 @@
 """Tests for CSV product import with optional image URLs."""
 
 import io
+import shutil
+import tempfile
 from unittest.mock import patch
 
-from django.core.files.base import ContentFile
 from django.test import TestCase, override_settings
 from PIL import Image
 from tablib import Dataset
@@ -28,8 +29,16 @@ class FakeResponse(io.BytesIO):
         self.close()
 
 
-@override_settings(MEDIA_ROOT="test-media-csv-import")
+TEST_MEDIA_ROOT = tempfile.mkdtemp(prefix="shopy-test-media-csv-")
+
+
+@override_settings(MEDIA_ROOT=TEST_MEDIA_ROOT)
 class ProductResourceImageUrlTests(TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(TEST_MEDIA_ROOT, ignore_errors=True)
+        super().tearDownClass()
+
     def setUp(self):
         self.category = Category.objects.create(name="Fashion", slug="fashion")
 

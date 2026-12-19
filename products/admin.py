@@ -210,15 +210,29 @@ def _download_product_image(url: str, instance) -> tuple[str, ContentFile]:
     filename = f"{base}-{uuid4().hex[:8]}{ext}"
     return filename, ContentFile(data)
 class CategoryResource(resources.ModelResource):
-    """Resource for importing/exporting Category data."""
+    """Resource for importing/exporting Category data.
+
+    Categories are matched by name so re-importing the same CSV updates
+    existing categories instead of creating duplicates.
+    """
 
     class Meta:
         model = Category
+        import_id_fields = ("name",)
+        skip_unchanged = False
+        report_skipped = True
         fields = ("name", "slug")
+
+    def before_import_row(self, row, **kwargs):
+        if row is None:
+            return
+        if row.get("slug") == "":
+            row["slug"] = None
 
 
 @admin.register(Category)
-class CategoryAdmin(admin.ModelAdmin):
+class CategoryAdmin(ImportExportModelAdmin):
+    resource_class = CategoryResource
     list_display = ("name", "slug", "active_products", "created_at")
     search_fields = ("name", "slug")
     prepopulated_fields = {"slug": ("name",)}
