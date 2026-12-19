@@ -13,7 +13,7 @@ Suggested files:
 | `cart.png` | Cart with at least one item |
 | `checkout-review.png` | Checkout review step |
 | `order-confirmation.png` | Order confirmation |
-| `payment-test-mode.png` | Razorpay Test Mode payment page |
+| `payment-test-mode.png` | Stripe Test Mode payment page |
 | `admin-orders.png` | Read-only order administration |
 
 Guidelines:
@@ -21,6 +21,6 @@ Guidelines:
 - Use a clean browser window at a readable width.
 - Hide or blur personal information, email addresses and phone numbers.
 - Never show real card, UPI, OTP or payment-authentication data.
-- Keep the Razorpay **TEST MODE** label visible where applicable.
+- Keep the Stripe **TEST MODE** label visible where applicable.
 - Compress PNG files before committing.
 - Update the README image links after adding the files.

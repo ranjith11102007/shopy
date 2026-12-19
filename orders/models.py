@@ -267,7 +267,7 @@ class PaymentAttempt(models.Model):
 
 
 class PaymentWebhookEvent(models.Model):
-    """Deduplication record for verified Razorpay webhook deliveries.
+    """Deduplication record for verified Stripe webhook deliveries.
 
     Only safe metadata is stored. The raw webhook payload is deliberately not
     persisted because it can contain customer and payment details.

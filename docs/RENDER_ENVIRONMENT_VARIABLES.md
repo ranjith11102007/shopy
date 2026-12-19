@@ -1,11 +1,11 @@
 # Render environment variables — SHOPY
 
 Complete, copy-paste-ready environment-variable reference for deploying SHOPY on
-**Render Free + Neon Free PostgreSQL + Backblaze B2 + Razorpay Test Mode**.
+**Render Free + Neon Free PostgreSQL + Backblaze B2 + Stripe Test Mode**.
 
-Verified against `shopy/settings.py` and `.env.example` on 2026-12-12. Every name
-below is actually read by the code. No real credentials appear here; every value
-is a placeholder.
+Verified against `shopy/settings.py` and `.env.example`. Every name below is
+actually read by the code. No real credentials appear here; every value is a
+placeholder.
 
 > Do not add these to `.env.example`, `README.md`, source code or Git. Enter them
 > only in the Render Dashboard (Environment → Environment Variables) or in a
@@ -55,17 +55,18 @@ SHOPY_S3_QUERYSTRING_AUTH=False
 # SHOPY_S3_MEDIA_URL=            # leave unset; product image URLs come from the storage backend
 # SHOPY_MEDIA_URL=media/         # local default; not used for B2 URLs
 
-# ── Payments: Razorpay TEST MODE ONLY ───────────────────────────────────
+# ── Payments: Stripe TEST MODE ONLY ─────────────────────────────────────
 # Leave the three credentials empty until you have Test Mode values. Online
 # payment is then disabled safely; the rest of the store still works.
-# When ready, paste the values from the Razorpay Dashboard in Test Mode:
-#   RAZORPAY_KEY_ID=rzp_test_xxxxxxxxxxxxxxxx
-#   RAZORPAY_KEY_SECRET=REPLACE_WITH_TEST_KEY_SECRET
-#   RAZORPAY_WEBHOOK_SECRET=REPLACE_WITH_WEBHOOK_SECRET
-RAZORPAY_KEY_ID=
-RAZORPAY_KEY_SECRET=
-RAZORPAY_WEBHOOK_SECRET=
-RAZORPAY_TEST_MODE=True
+#
+# When ready, paste values from the Stripe Dashboard while TEST MODE is on:
+#   STRIPE_PUBLISHABLE_KEY=pk_test_xxxxxxxxxxxxxxxx
+#   STRIPE_SECRET_KEY=sk_test_xxxxxxxxxxxxxxxx
+#   STRIPE_WEBHOOK_SECRET=whsec_xxxxxxxxxxxxxxxx
+STRIPE_PUBLISHABLE_KEY=
+STRIPE_SECRET_KEY=
+STRIPE_WEBHOOK_SECRET=
+STRIPE_TEST_MODE=True
 ```
 
 ### Minimal switch-on order
@@ -78,8 +79,11 @@ If you deploy before every provider exists, remember:
   fails with a clear error. Set all B2 values in the same save.
 - `DATABASE_URL` empty makes `build.sh` migrate the ephemeral SQLite file, which
   is lost on the next deploy/restart. Set Neon before the first real deploy.
-- Razorpay credentials may stay empty; only online payment is disabled. Do not
-  use `RAZORPAY_TEST_MODE=False` — it aborts startup by design.
+- Stripe credentials may stay empty; only online payment is disabled. Keep
+  `STRIPE_TEST_MODE=True`. A `sk_live_...` secret is rejected on startup.
+- `DJANGO_TRUST_X_FORWARDED_PROTO=True` is important on Render. Render terminates
+  TLS and forwards plain HTTP; without this setting, Django can build `http://`
+  Stripe callback URLs even though the public site is HTTPS.
 
 ---
 
@@ -99,7 +103,7 @@ If you deploy before every provider exists, remember:
 
 | Variable | Needed | Secret | Source | Purpose / production value |
 | --- | --- | --- | --- | --- |
-| `DJANGO_TRUST_X_FORWARDED_PROTO` | **Required on Render** | No | You | Trust Render's `X-Forwarded-Proto: https`. Without it, Django sees HTTP and can loop on the HTTPS redirect. |
+| `DJANGO_TRUST_X_FORWARDED_PROTO` | **Required on Render** | No | You | Trust Render's `X-Forwarded-Proto: https`. Without it Django sees HTTP, which can cause HTTPS redirect loops and `http://` Stripe callback URLs. |
 | `DJANGO_SECURE_SSL_REDIRECT` | Optional | No | You | Redirect HTTP → HTTPS. Default `True` when `DEBUG=False`. |
 | `DJANGO_SESSION_COOKIE_SECURE` | Optional | No | You | Session cookie sent only over HTTPS. Default `True`. |
 | `DJANGO_CSRF_COOKIE_SECURE` | Optional | No | You | CSRF cookie sent only over HTTPS. Default `True`. |
@@ -132,16 +136,16 @@ If you deploy before every provider exists, remember:
 | `SHOPY_S3_CUSTOM_DOMAIN` | Optional | No | You | CDN/custom domain prepended to media URLs. Leave unset normally. |
 | `SHOPY_S3_MEDIA_URL` | Optional | No | You | Overrides `MEDIA_URL` only. Leave unset; `ImageField.url` already returns the B2 URL. |
 
-### Payments — Razorpay Test Mode only
+### Payments — Stripe Test Mode only
 
 | Variable | Needed | Secret | Source | Purpose / production value |
 | --- | --- | --- | --- | --- |
-| `RAZORPAY_KEY_ID` | Needed for online pay | No (sent to browser) | Razorpay → Test Mode | Must start with `rzp_test_`. A `rzp_live_` key is rejected at payment time. |
-| `RAZORPAY_KEY_SECRET` | Needed for online pay | **Yes** | Razorpay → Test Mode | Server-side API secret. Never rendered or logged. |
-| `RAZORPAY_WEBHOOK_SECRET` | Needed for webhooks | **Yes** | Razorpay → Webhooks | Verifies webhook signatures. |
-| `RAZORPAY_TEST_MODE` | **Required** | No | You | Must be `True`. `False` raises `ImproperlyConfigured` at startup. |
+| `STRIPE_PUBLISHABLE_KEY` | Needed for online pay | No (browser-safe) | Stripe → Test Mode | Test publishable key, normally `pk_test_...`. Empty disables online payment safely. |
+| `STRIPE_SECRET_KEY` | Needed for online pay | **Yes** | Stripe → Test Mode | Server-side API key, normally `sk_test_...`. Never rendered or logged. A `sk_live_...` value is rejected. |
+| `STRIPE_WEBHOOK_SECRET` | Needed for webhooks | **Yes** | Stripe → Webhooks | Signing secret (`whsec_...`) used to verify webhook signatures on the raw body. |
+| `STRIPE_TEST_MODE` | **Required** | No | You | Keep `True`. Live Mode is intentionally unsupported. |
 
-Webhook URL: `https://<service>.onrender.com/orders/payment/webhook/`.
+Webhook URL: `https://<service>.onrender.com/orders/payment/stripe/webhook/`.
 
 ### Provided by Render / implicit — do not set manually
 
@@ -163,11 +167,11 @@ them in chat, or write them to logs:
 - `DATABASE_URL` (contains the Neon password)
 - `SHOPY_S3_ACCESS_KEY_ID`
 - `SHOPY_S3_SECRET_ACCESS_KEY`
-- `RAZORPAY_KEY_SECRET`
-- `RAZORPAY_WEBHOOK_SECRET`
+- `STRIPE_SECRET_KEY`
+- `STRIPE_WEBHOOK_SECRET`
 
-`RAZORPAY_KEY_ID` is not confidential in the same sense (it is sent to the
-browser checkout), but keep it out of screenshots and public posts anyway.
+`STRIPE_PUBLISHABLE_KEY` is browser-safe by design, but keep it out of public
+posts anyway.
 
 Non-secret configuration (`DJANGO_*`, `CSRF_TRUSTED_ORIGINS`, bucket name,
 endpoint, region, `SHOPY_S3_*` flags, the URL hostnames) can be documented, but
@@ -184,7 +188,7 @@ keeping all values in Render avoids drift.
 
 **Generated by you**
 - `DJANGO_SECRET_KEY` — use Render's Generate button or:
-  - PowerShell: `.\\.venv\\Scripts\\python.exe -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"`
+  - PowerShell: `.\.venv\Scripts\python.exe -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"`
   - bash: `.venv/bin/python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"`
 
 **Neon (Connect panel)**
@@ -197,15 +201,15 @@ keeping all values in Render avoids drift.
 - `SHOPY_S3_ENDPOINT_URL` — `https://s3.<region>.backblazeb2.com`
 - `SHOPY_S3_REGION_NAME` — bucket region
 
-**Razorpay (Test Mode only)**
-- `RAZORPAY_KEY_ID` — Test Mode key ID (`rzp_test_...`)
-- `RAZORPAY_KEY_SECRET` — Test Mode key secret
-- `RAZORPAY_WEBHOOK_SECRET` — webhook signing secret
+**Stripe (Test Mode only)**
+- `STRIPE_PUBLISHABLE_KEY` — Test Mode publishable key (`pk_test_...`)
+- `STRIPE_SECRET_KEY` — Test Mode secret key (`sk_test_...`)
+- `STRIPE_WEBHOOK_SECRET` — webhook signing secret (`whsec_...`)
 
 **Chosen by you**
 - `DJANGO_DEBUG`, all `DJANGO_SECURE_*`, `DJANGO_TRUST_X_FORWARDED_PROTO`,
   `DJANGO_LOG_LEVEL`, `DATABASE_*` tuning, `SHOPY_MEDIA_STORAGE`,
-  `SHOPY_S3_LOCATION`, `SHOPY_S3_QUERYSTRING_AUTH`, `RAZORPAY_TEST_MODE`
+  `SHOPY_S3_LOCATION`, `SHOPY_S3_QUERYSTRING_AUTH`, `STRIPE_TEST_MODE`
 
 ---
 
@@ -222,9 +226,10 @@ keeping all values in Render avoids drift.
    hyphens; no dots) and an **S3-compatible application key** with
    list/read/write/delete capabilities. Note keyID, application key, region and
    endpoint. The master key does not work with the S3 API.
-4. **Razorpay:** switch to **Test Mode**; copy key ID and key secret. Create a
-   webhook for `https://<service>.onrender.com/orders/payment/webhook/` and copy
-   its signing secret.
+4. **Stripe:** switch to **Test Mode**; copy the publishable key and secret key.
+   Create a webhook for
+   `https://<service>.onrender.com/orders/payment/stripe/webhook/` and copy its
+   signing secret.
 5. **Generate** `DJANGO_SECRET_KEY`.
 6. **Render → Environment → Import from .env**, paste the block from §1, replace
    every placeholder, and save with **Save, rebuild, and deploy** (or **Save and
@@ -249,9 +254,10 @@ keeping all values in Render avoids drift.
 
    Do not save the Neon URL in `.env`; the development SQLite database stays
    untouched.
-9. **Add Razorpay Test Mode values** when ready, then redeploy/restart.
+9. **Add Stripe Test Mode values** when ready, then redeploy/restart.
 10. **Smoke test**: storefront, admin login, product create, B2 image upload and
-    persistence after a redeploy, cart/checkout/order, and a Test Mode payment.
+    persistence after a redeploy, cart/checkout/order, COD, and a Stripe Test
+    Mode payment with card `4242 4242 4242 4242`.
 
 ---
 
@@ -263,8 +269,11 @@ keeping all values in Render avoids drift.
   secret, or startup fails. Set them in the same save.
 - **`DATABASE_URL` empty on Render** means ephemeral SQLite. It works for a
   smoke test but loses data on redeploy.
-- **`RAZORPAY_TEST_MODE=False`** refuses to start. `rzp_live_...` key IDs are
-  rejected when checkout is used.
+- **`STRIPE_TEST_MODE=False`** is not supported; live keys are refused. Keep
+  Test Mode keys and `STRIPE_TEST_MODE=True`.
+- **HTTPS callbacks:** the app normalises public callback URLs to HTTPS, but
+  `DJANGO_TRUST_X_FORWARDED_PROTO=True` is still the correct Render setting and
+  avoids redirect loops.
 - **Custom domain later:** add it to both `DJANGO_ALLOWED_HOSTS` and
   `CSRF_TRUSTED_ORIGINS` (scheme included).
 - **Render Free has no shell**; admin creation must run locally against Neon.

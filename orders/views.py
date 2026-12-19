@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import secrets
+from urllib.parse import urlsplit, urlunsplit
 
 from django.conf import settings
 from django.contrib import messages
@@ -349,6 +350,32 @@ def _json_error(message, status):
     return JsonResponse({"error": message}, status=status)
 
 
+# Hosts that are legitimately served over plain HTTP during local development
+# and production-mode smoke tests. Stripe Checkout requires HTTPS everywhere else.
+LOCAL_PAYMENT_HOSTS = {"localhost", "127.0.0.1", "::1", "testserver"}
+
+
+def _stripe_redirect_url(request, view_name: str, order_number: str) -> str:
+    """Build a Stripe-safe absolute URL for a payment callback.
+
+    Render terminates TLS and forwards requests over plain HTTP. When the proxy
+    header is not trusted, ``request.build_absolute_uri`` would hand Stripe an
+    ``http://`` return URL and session creation would fail. Public production
+    hosts are therefore normalised to HTTPS.
+    """
+    url = request.build_absolute_uri(
+        reverse(view_name, kwargs={"order_number": order_number})
+    )
+    if settings.DEBUG:
+        return url
+
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    if parts.scheme == "http" and host not in LOCAL_PAYMENT_HOSTS:
+        return urlunsplit(parts._replace(scheme="https"))
+    return url
+
+
 def _mark_attempt_captured(attempt, gateway_payment_id=""):
     with transaction.atomic():
         locked = (
@@ -470,12 +497,14 @@ def payment_initiate(request, order_number):
     if order.is_cod:
         return _json_error("This order uses cash on delivery.", 409)
 
-    success_url = request.build_absolute_uri(
-        reverse("orders:payment_success", kwargs={"order_number": order.order_number})
-    ) + "?session_id={CHECKOUT_SESSION_ID}"
-    cancel_url = request.build_absolute_uri(
-        reverse("orders:payment_cancel", kwargs={"order_number": order.order_number})
-    ) + "?session_id={CHECKOUT_SESSION_ID}"
+    success_url = (
+        _stripe_redirect_url(request, "orders:payment_success", order.order_number)
+        + "?session_id={CHECKOUT_SESSION_ID}"
+    )
+    cancel_url = (
+        _stripe_redirect_url(request, "orders:payment_cancel", order.order_number)
+        + "?session_id={CHECKOUT_SESSION_ID}"
+    )
 
     try:
         result = gateway.create_checkout_session(

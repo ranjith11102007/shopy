@@ -8,7 +8,7 @@ public post has been created.
 - [x] Django project and all four apps are present.
 - [x] Phase 1–6 functionality is preserved.
 - [x] No secrets, real credentials or live payment keys are committed.
-- [x] Razorpay remains in Test Mode only.
+- [x] Stripe remains in Test Mode only.
 - [x] No fake customers, products, orders, payments, metrics or reviews exist.
 - [x] `db.sqlite3` and uploaded media are local-only and git-ignored.
 
@@ -46,7 +46,7 @@ public post has been created.
 ## Deployment (owner action)
 
 Approved architecture: **Render Free + Neon Free PostgreSQL + Backblaze B2 +
-WhiteNoise + Razorpay Test Mode**. Full steps are in
+WhiteNoise + Stripe Test Mode**. Full steps are in
 `docs/DEPLOYMENT_RENDER_NEON_B2.md`.
 
 - [ ] Create the Neon Free project; copy the **direct** connection string.
@@ -57,7 +57,7 @@ WhiteNoise + Razorpay Test Mode**. Full steps are in
 - [ ] Add production environment variables (see the deployment plan).
 - [ ] Run the first deploy; confirm build, migrations and static files.
 - [ ] Create the administrator locally against Neon (Render Free has no shell).
-- [ ] Add Razorpay Test Mode keys and the webhook URL.
+- [ ] Add Stripe Test Mode keys and the webhook URL.
 - [ ] Run a deployed smoke test (storefront, admin, test order, Test Mode
   payment).
 - [ ] Verify a B2 image upload and persistence after a redeploy.

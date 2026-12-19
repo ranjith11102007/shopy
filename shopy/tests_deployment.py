@@ -385,7 +385,7 @@ class RepositoryReadinessTests(SimpleTestCase):
             "DATABASE_URL",
             "WhiteNoise",
             "SHOPY_MEDIA_STORAGE",
-            "Razorpay Test Mode",
+            "Stripe Test Mode",
             "PythonAnywhere",
         ):
             self.assertIn(term, content)

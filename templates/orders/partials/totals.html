@@ -36,6 +36,6 @@
 {% else %}
     <p class="order-payment-note">
         <strong>Payment pending.</strong>
-        {{ payment_pending_note|default:"Pay securely through Razorpay after placing your order." }}
+        {{ payment_pending_note|default:"Pay securely through Stripe after placing your order." }}
     </p>
 {% endif %}

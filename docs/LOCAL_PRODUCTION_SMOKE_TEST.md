@@ -1,7 +1,7 @@
 # Local production-mode smoke test
 
 **Date:** 2026-12-12
-**Scope:** local only — no Render, Neon, B2 or Razorpay contact
+**Scope:** local only — no Render, Neon, B2 or Stripe contact
 **Result:** **PASS** (18/18 checks; development database and media unchanged)
 
 ## What was run
@@ -76,7 +76,7 @@ The only traceback in the server log was the **intentional** `DisallowedHost`
 - Real B2 uploads, URLs or persistence.
 - Gunicorn on Linux / Render's build and runtime.
 - HTTPS redirect, secure cookies and HSTS over a real TLS proxy.
-- Razorpay Test Mode payment or webhook delivery.
+- Stripe Test Mode payment or webhook delivery.
 
 Those require the owner's provider accounts and credentials. In production,
 uploaded media is expected to be served from B2; local `runserver` does not serve

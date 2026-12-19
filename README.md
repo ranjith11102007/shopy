@@ -2,22 +2,23 @@
 
 **Your World. Your Shopping.**
 
-SHOPY is a modern, colourful, multi-category e-commerce marketplace built with
-Django for the **CodeAlpha Full Stack Development Internship**. It includes
-secure authentication, a database-driven storefront, a searchable catalogue,
-validated image uploads, a session cart, atomic order processing and
-server-verified **Razorpay Test Mode** payments.
+SHOPY is a Django e-commerce marketplace built for the **CodeAlpha Full Stack
+Development Internship**. It includes authentication, a database-driven
+storefront, a session cart, atomic orders, **Cash on Delivery**, **Stripe Test
+Mode** checkout, and reusable CSV/ZIP catalog importers.
 
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
 ![Django](https://img.shields.io/badge/Django-5.2%20LTS-092E20?logo=django&logoColor=white)
 ![Database](https://img.shields.io/badge/Database-SQLite%20%7C%20PostgreSQL-003B57?logo=postgresql&logoColor=white)
 ![Static](https://img.shields.io/badge/Static-WhiteNoise-6C3CE9)
-![Status](https://img.shields.io/badge/Phase-7%20Deployment%20readiness-6C3CE9)
+![Status](https://img.shields.io/badge/Status-Live%20on%20Render-2ea44f)
 
-> **Deployment status:** Phase 7 prepares and verifies a provider-agnostic
-> production configuration. No live deployment, custom domain, external
-> database or object-storage account has been created or tested. Online
-> payments remain in **Razorpay Test Mode only**.
+> **Live site:** <https://shopy-fmr2.onrender.com>
+> **Admin:** <https://shopy-fmr2.onrender.com/admin/>
+> **Repository:** <https://github.com/ranjith11102007/shopy> (branch `main`)
+>
+> Production stack: **Render Free + Neon PostgreSQL + Backblaze B2 (S3 API) +
+> WhiteNoise + Gunicorn**. No paid services are required.
 
 ---
 
@@ -29,14 +30,14 @@ server-verified **Razorpay Test Mode** payments.
 | Phase 2 | Categories, products, images, catalogue, search and detail pages | Complete |
 | Phase 3 | Session cart, stock checks and live totals | Complete |
 | Phase 4 | Checkout, review, atomic orders, history and admin | Complete |
-| Phase 5 | Razorpay Test Mode payments, callbacks and webhooks | Complete |
+| Phase 5 | Online payments: Stripe Test Mode + Cash on Delivery | Complete |
 | Phase 6 | Testing, bug fixing and security audit | Complete |
-| Phase 7 | Deployment assessment, production configuration and documentation | Locally complete; live deployment awaits owner approval |
+| Phase 7 | Production configuration and deployment | Complete; app is live on Render |
+| Phase 8 | CSV/ZIP catalog import, export and automatic image assignment | Complete |
 
-No customers, categories, products, orders, payments or reviews are seeded.
-The catalogue is empty until an administrator adds real records. Automated
-payment tests mock every gateway response; no real payment has ever been
-created.
+The storefront is populated through the admin or the ZIP importer; no demo
+customer, order or payment data is seeded by the application. All automated
+payment tests mock the gateway; no real card data is ever handled or stored.
 
 ---
 
@@ -52,44 +53,49 @@ created.
 
 - Category and Product models with safe, unique slugs
 - Admin product management with search, filters and image previews
-- JPEG, PNG and WebP uploads verified by content, size and dimensions
+- JPG/JPEG/PNG/WebP uploads verified by content, size and dimensions
 - Database-driven homepage with categories, featured and latest products
 - Catalogue search, category filter, price/newest sorting and pagination
 - Product detail pages with related products and a branded placeholder
 
-### Cart
+### Cart and checkout
 
-- Session cart for guests and signed-in users
-- Server-side prices, stock checks and active-product checks
-- Quantity updates, item removal, stock capping and clear messages
-- Live navbar unit count and safe POST-only actions
-
-### Checkout and orders
-
-- Validated shipping form and order review step
+- Session cart for guests and signed-in users; server-side prices and stock checks
+- Validated shipping form and review step
 - Atomic order creation with locked stock and `Decimal` totals
-- Duplicate-submission protection and cart clearing only after success
+- Duplicate-submission protection; cart cleared only after success
 - Confirmation, paginated history and owner-only order details
 - Historical item snapshots that survive product changes
 - Read-only order and payment admin with search and filters
 
 ### Payments
 
-- Razorpay **Test Mode** order creation and hosted Checkout
-- Server-calculated amounts and currency; browser totals are never trusted
-- Signature verification, trusted payment lookup and captured-state checks
-- Raw-body webhook verification with event-ID deduplication
-- Safe handling of failures, cancellations, duplicates and out-of-order events
-- Live Mode and Live-Mode keys are rejected at startup
+- **Cash on Delivery** and **Stripe Test Mode** at checkout
+- Server-calculated amounts; browser totals are never trusted
+- Stripe Checkout Session creation, signed webhooks and session re-verification
+- Missing Stripe keys disable only online payment; COD and the rest of the site
+  keep working
+- Live Stripe keys are rejected while `STRIPE_TEST_MODE=True`
 
-### Deployment readiness
+### Bulk catalog import (universal)
 
-- Environment-driven PostgreSQL support through `DATABASE_URL`
+- Admin **Products → Import** for CSV with optional public `image_url` values
+- Admin **Categories → Import** for `categories.csv`
+- Admin **Products → Import products from ZIP** for categories, products and
+  images together
+- CSV import/export remains available alongside the ZIP importer
+- Dynamic ZIP image matching: explicit path first, then automatic one-to-one
+  assignment in natural filename order
+- See [Bulk catalog import](#bulk-catalog-import) and
+  [`docs/ZIP_PRODUCT_IMPORT_GUIDE.md`](docs/ZIP_PRODUCT_IMPORT_GUIDE.md)
+
+### Deployment
+
+- Environment-driven PostgreSQL through `DATABASE_URL`
 - WhiteNoise static-file serving with compressed storage
-- Optional S3-compatible media storage through environment variables
+- S3-compatible media storage through `SHOPY_MEDIA_STORAGE=s3`
 - Configurable HTTPS, secure cookies, HSTS and proxy-header trust
-- Provider-agnostic `Procfile` and `build.sh`
-- Deployment-readiness tests that run without external services
+- `Procfile` and `build.sh` for standard Python hosts
 
 ---
 
@@ -98,14 +104,15 @@ created.
 | Layer | Choice |
 | --- | --- |
 | Backend | Python 3.11, Django 5.2 LTS |
-| Database | SQLite locally; PostgreSQL through `DATABASE_URL` in production |
+| Database | SQLite locally; Neon PostgreSQL via `DATABASE_URL` in production |
 | Frontend | HTML5, CSS3 and vanilla JavaScript (no build step) |
 | Authentication | Django's built-in authentication system |
 | Images | Pillow 12.3.0 with Django `ImageField` |
-| Payments | Razorpay Python SDK 2.0.1 (Test Mode only) |
+| Payments | Stripe Python SDK 14.4.1 (Test Mode) + Cash on Delivery |
 | Static files | WhiteNoise 6.12.0 with compressed static storage |
-| Media | Local filesystem by default; optional S3-compatible object storage |
-| Production server | Gunicorn 27.0.1 (Linux platforms) |
+| Media | Local filesystem by default; S3-compatible storage (Backblaze B2) in production |
+| CSV/ZIP import | `django-import-export` 4.4.7 + in-repo safe ZIP importer |
+| Production server | Gunicorn 27.0.1 |
 | Configuration | `python-dotenv` 1.2.4 and `dj-database-url` 3.1.2 |
 
 ---
@@ -144,22 +151,35 @@ task1/
 │   ├── settings.py                # environment-driven configuration
 │   ├── urls.py                    # root URL routing
 │   ├── views.py                   # storefront homepage and error handlers
-│   ├── tests_deployment.py        # Phase 7 deployment-readiness tests
+│   ├── tests_deployment.py        # deployment-readiness tests
 │   ├── asgi.py
 │   └── wsgi.py
 │
 ├── accounts/                      # authentication app
-├── products/                      # catalogue and image validation
+├── products/                      # catalogue, validation, CSV/ZIP importers
+│   ├── zip_import.py              # universal ZIP parser and image assigner
+│   ├── test_zip_import.py         # ZIP import tests
+│   ├── test_csv_import.py         # CSV import/export tests
+│   ├── products.csv               # sample CSV (import first)
+│   └── categories.csv             # sample categories (import first)
 ├── cart/                          # session shopping cart
-├── orders/                        # checkout, orders, payments and webhooks
-├── templates/                     # shared, page and error templates
+├── orders/                        # checkout, orders, Stripe + COD, webhooks
+├── templates/                     # shared, page, error and admin templates
+│   └── admin/products/product/
+│       ├── import_zip.html        # ZIP upload / preview / summary page
+│       └── change_list.html       # ZIP import button on Products changelist
 ├── static/                        # CSS, JavaScript and brand images
 ├── media/                         # uploaded product images, git-ignored
 ├── staticfiles/                   # collectstatic output, git-ignored
-└── docs/                          # submission checklist, LinkedIn draft, screenshots
+└── docs/
+    ├── ZIP_PRODUCT_IMPORT_GUIDE.md
+    ├── CSV_PHOTO_IMPORT_GUIDE.md
+    ├── DEPLOYMENT_RENDER_NEON_B2.md
+    ├── RENDER_ENVIRONMENT_VARIABLES.md
+    ├── LOCAL_PRODUCTION_SMOKE_TEST.md
     ├── SUBMISSION_CHECKLIST.md
     ├── LINKEDIN_POST_DRAFT.md
-    └── screenshots/README.md      # screenshot placeholders
+    └── screenshots/README.md
 ```
 
 Each application keeps its own `migrations/`, `admin.py` and tests. Existing
@@ -173,7 +193,7 @@ migrations are unchanged; no migration history is reset.
 
 - Python **3.11 or newer**
 - pip
-- Git (recommended)
+- Git
 
 ### 2. Create and activate a virtual environment
 
@@ -204,12 +224,7 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-`gunicorn` is installed for production platforms. It is not used by the local
-Windows development server.
-
 ### 4. Configure the environment
-
-Copy the example file and generate a secret key:
 
 ```powershell
 Copy-Item .env.example .env
@@ -217,26 +232,16 @@ python -c "from django.core.management.utils import get_random_secret_key; print
 ```
 
 Paste the generated value into `.env` as `DJANGO_SECRET_KEY`. Never commit
-`.env`; it is already excluded by `.gitignore`.
+`.env`; it is git-ignored.
 
-For local development keep `DJANGO_DEBUG=True`. Leave `DATABASE_URL` empty to
-use `db.sqlite3` and leave `SHOPY_MEDIA_STORAGE=local` to use `media/`.
+For local development keep `DJANGO_DEBUG=True`. Leave `DATABASE_URL` empty to use
+`db.sqlite3` and `SHOPY_MEDIA_STORAGE=local` to use `media/`.
 
-### 5. Apply migrations
+### 5. Apply migrations, create an admin, and run
 
 ```bash
 python manage.py migrate
-```
-
-### 6. Create an administrator
-
-```bash
 python manage.py createsuperuser
-```
-
-### 7. Run the development server
-
-```bash
 python manage.py runserver
 ```
 
@@ -252,14 +257,60 @@ Open <http://127.0.0.1:8000/> for the storefront and
    non-negative stock and an optional image.
 3. Keep **Is active** checked for the product to appear publicly.
 4. Orders are created only by checkout. Open **Orders** to search, filter and
-   update the fulfilment status; financial and snapshot fields are read-only.
+   update fulfilment status; financial and snapshot fields are read-only.
 
 Admin protections:
 
 - Orders and payment records cannot be added or bulk-deleted through admin.
 - Items and totals are historical snapshots, not live product values.
 - Payment attempts and webhook events are read-only.
-- No secrets or payment-authentication data are stored.
+- No secrets or card data are stored.
+
+---
+
+## Bulk catalog import
+
+### CSV import
+
+- **Admin → Categories → Import** accepts `categories.csv` (`name,slug`).
+- **Admin → Products → Import** accepts `products.csv` with headers
+  `name,price,description,stock_quantity,category,slug,image_url`.
+- `image_url` is optional and must be a public HTTP(S) image URL; blank leaves
+  the existing image unchanged. Products are matched by name.
+- Full guide: [`docs/CSV_PHOTO_IMPORT_GUIDE.md`](docs/CSV_PHOTO_IMPORT_GUIDE.md).
+
+### ZIP import (recommended)
+
+**Admin → Products → Import products from ZIP** — or directly at
+`/admin/products/product/import-zip/`.
+
+A ZIP contains `products.csv` (required), optional `categories.csv`, and image
+files in **any folder**, including nested folders. Nothing is hardcoded: any
+category name, product name, slug, image filename or product count is accepted
+within the documented safety limits.
+
+Image assignment priority:
+
+1. An explicit valid ZIP path or HTTPS URL in `image_url` wins.
+2. A blank `image_url` receives the next unused image automatically.
+3. If no image is available, the product still imports and an existing image is
+   preserved.
+
+Images are sorted naturally and deterministically (`image1`, `image2`,
+`image10`). Explicit references are reserved first, so an image is never handed
+to two products automatically. Extra images are reported as **unused**.
+
+Products are matched by their unique **slug** (blank slug → one unambiguous name
+match, otherwise a reported error). Reimports update rather than duplicate, and
+products/categories absent from a ZIP are never deleted.
+
+Workflow: **Validate and preview** → review the planned assignments → **Import
+now** → review the summary (created/updated/skipped/failed products;
+saved/replaced/skipped/failed/unused images). Image bytes are validated with
+Pillow and saved through the configured `ImageField` storage backend; no
+temporary filesystem path is stored in the database.
+
+Full guide: [`docs/ZIP_PRODUCT_IMPORT_GUIDE.md`](docs/ZIP_PRODUCT_IMPORT_GUIDE.md).
 
 ---
 
@@ -285,83 +336,83 @@ Admin protections:
 
 - Checkout requires sign-in and a non-empty cart.
 - Shipping fields are validated server-side and valid values are preserved.
-- **Place order** reloads and locks products inside a transaction, recalculates
-  totals with `Decimal` and deducts stock atomically.
+- **Place order** locks products inside a transaction, recalculates totals with
+  `Decimal` and deducts stock atomically.
 - A checkout token and unique submission token prevent duplicate orders.
-- The cart is cleared only after a successful commit.
 - Confirmation, history and details are authenticated and owner-only.
 
 ---
 
-## Payments (Razorpay Test Mode)
+## Payments (Cash on Delivery + Stripe Test Mode)
 
-SHOPY supports **Razorpay Test Mode only**. Setting `RAZORPAY_TEST_MODE=False`
-raises `ImproperlyConfigured`, and Live-Mode keys are rejected. Missing
-credentials do not crash the storefront: payment pages show a safe unavailable
-state and payment endpoints return safe errors.
+Checkout offers **Pay online (Stripe – Test Mode)** and **Cash on Delivery**.
+COD orders need no payment step and remain available even when Stripe keys are
+empty.
 
-1. After placing an order, the owner opens the payment page at
+For Stripe orders:
+
+1. After placing an order, open the payment page at
    `/orders/payment/<order_number>/`.
-2. The server creates the gateway order and recalculates the amount from the
-   stored order total. The browser receives only the public key ID, gateway
-   order ID, currency and amount.
-3. Razorpay Checkout collects payment details. SHOPY never renders or stores
-   card, UPI, OTP or PIN data.
-4. The callback verifies the signature with the official SDK, fetches the
-   payment from Razorpay and checks the gateway order, amount, currency and
-   captured state before marking the order paid.
-5. The webhook verifies `X-Razorpay-Signature` against the raw body using the
-   separate webhook secret before parsing or changing anything. Event IDs are
-   deduplicated and out-of-order failures cannot downgrade a captured payment.
+2. The server creates a Stripe Checkout Session and recalculates the amount from
+   the stored order total. The browser receives only the public key and session
+   information.
+3. Stripe Checkout collects payment details. SHOPY never renders or stores card,
+   UPI, OTP or PIN data.
+4. The success callback re-fetches the session from Stripe and verifies the
+   order, amount, currency and payment status before marking the order paid.
+5. The webhook verifies the Stripe signature against the raw body, deduplicates
+   event IDs, and cannot downgrade a paid order with out-of-order events.
+
+Webhook URL: `https://<service>.onrender.com/orders/payment/stripe/webhook/`
+(the legacy `/orders/payment/webhook/` path is kept for compatibility).
 
 Payment states:
 
-- Attempts: `created`, `authorized`, `captured`, `failed`, `cancelled`
 - Orders: `payment_pending`, `payment_successful`, `payment_failed`,
   `payment_cancelled`
+- Attempts record provider, status, verification and failure details.
 
-An order remains **Payment pending** until the server verifies a captured
-payment. Order fulfilment status is separate from payment status.
+An order remains **Payment pending** until the server verifies a paid session.
+Fulfilment status is separate from payment status. Use Stripe **Test Mode** card
+`4242 4242 4242 4242` for a test payment.
 
 ---
 
 ## Image upload rules
 
-- Formats: **JPEG, PNG and WebP** only.
-- Maximum file size: **5 MB**.
-- Maximum dimensions: **8000 pixels** on either side.
+- Formats: **JPG, JPEG, PNG and WebP**.
+- Maximum file size: **5 MB**; maximum dimensions: **8000 pixels** per side.
 - Content is verified with Pillow, not just the file extension.
-- Corrupted files, SVG files and unsupported formats are rejected.
+- Corrupted files and unsupported formats are rejected.
 - Local uploads are stored under `media/products/`.
 - Development media serving is enabled automatically while `DEBUG=True`.
-- In production, use a persistent local disk or the optional S3-compatible
-  media storage; see [Deployment](#deployment).
+- In production, media uses the configured S3-compatible backend so images
+  survive redeploys; see [Deployment](#deployment).
 
 ---
 
 ## Environment variables
 
 Copy `.env.example` to `.env` and set only the values you need. Never commit
-real credentials.
+real credentials. Full Render reference:
+[`docs/RENDER_ENVIRONMENT_VARIABLES.md`](docs/RENDER_ENVIRONMENT_VARIABLES.md).
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
-| `DJANGO_SECRET_KEY` | Yes | — | Django signing key; the app refuses to start without it |
+| `DJANGO_SECRET_KEY` | Yes | — | Django signing key; startup fails without it |
 | `DJANGO_DEBUG` | No | `False` | `True` enables local development mode |
-| `DJANGO_ALLOWED_HOSTS` | No | `localhost,127.0.0.1,[::1]` | Comma-separated accepted host names |
+| `DJANGO_ALLOWED_HOSTS` | No | `localhost,127.0.0.1,[::1]` | Comma-separated accepted hosts |
 | `CSRF_TRUSTED_ORIGINS` | No | empty | Comma-separated trusted HTTPS origins |
 | `SHOPY_CURRENCY_SYMBOL` | No | `₹` | Currency symbol used by templates |
 | `DJANGO_SECURE_SSL_REDIRECT` | No | `True` when `DEBUG=False` | Redirect HTTP to HTTPS |
 | `DJANGO_SESSION_COOKIE_SECURE` | No | `True` when `DEBUG=False` | HTTPS-only session cookie |
 | `DJANGO_CSRF_COOKIE_SECURE` | No | `True` when `DEBUG=False` | HTTPS-only CSRF cookie |
 | `DJANGO_SECURE_HSTS_SECONDS` | No | `31536000` | HSTS lifetime in seconds |
-| `DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS` | No | `True` | Include subdomains in HSTS |
-| `DJANGO_SECURE_HSTS_PRELOAD` | No | `True` | Request HSTS preload |
 | `DJANGO_TRUST_X_FORWARDED_PROTO` | No | `False` | Trust proxy `X-Forwarded-Proto` |
 | `DJANGO_LOG_LEVEL` | No | `INFO` | Root logging level |
 | `DATABASE_URL` | No | empty | PostgreSQL URL; empty uses local SQLite |
 | `DATABASE_CONN_MAX_AGE` | No | `600` | Persistent database connection age |
-| `DATABASE_SSL_REQUIRE` | No | `False` | Add `sslmode=require` to PostgreSQL |
+| `DATABASE_SSL_REQUIRE` | No | `False` | Require `sslmode=require` for PostgreSQL |
 | `SHOPY_MEDIA_STORAGE` | No | `local` | `local` or `s3` |
 | `SHOPY_MEDIA_URL` | No | `media/` | Local media URL prefix |
 | `SHOPY_S3_BUCKET_NAME` | For S3 | empty | S3-compatible bucket |
@@ -373,129 +424,70 @@ real credentials.
 | `SHOPY_S3_LOCATION` | No | `media` | Key prefix inside the bucket |
 | `SHOPY_S3_QUERYSTRING_AUTH` | No | `False` | Signed URLs for private buckets |
 | `SHOPY_S3_MEDIA_URL` | No | `media/` | Optional media URL override |
-| `RAZORPAY_KEY_ID` | For payments | empty | Razorpay **Test Mode** public key |
-| `RAZORPAY_KEY_SECRET` | For payments | empty | Razorpay Test Mode secret |
-| `RAZORPAY_WEBHOOK_SECRET` | For webhooks | empty | Webhook signing secret |
-| `RAZORPAY_TEST_MODE` | No | `True` | Must remain `True` |
-
-Production values are covered in more detail below.
+| `STRIPE_PUBLISHABLE_KEY` | For online pay | empty | Stripe **Test Mode** publishable key |
+| `STRIPE_SECRET_KEY` | For online pay | empty | Stripe Test Mode secret key |
+| `STRIPE_WEBHOOK_SECRET` | For webhooks | empty | Stripe webhook signing secret |
+| `STRIPE_TEST_MODE` | No | `True` | Live keys are rejected while `True` |
 
 ---
 
 ## Deployment
 
-### Deployment assessment
-
-The application is deployment-ready but has **not been deployed**. The main
-constraint is persistence, not Django itself:
-
-- **SQLite** works only on hosts with a persistent filesystem. Ephemeral hosts
-  lose `db.sqlite3` on every redeploy, restart or idle spin-down.
-- **Uploaded media** has the same constraint. A host with an ephemeral disk
-  needs S3-compatible object storage.
-- **Static files** are solved by WhiteNoise after `collectstatic`; no separate
-  web server or CDN is required.
-- **Free web services** usually sleep after inactivity and have monthly usage
-  caps. Cold starts are expected.
-- **Free PostgreSQL** options differ significantly: some are permanent, some
-  expire or have strict storage/egress limits.
-
-The project therefore keeps SQLite for local development and adds optional
-environment-driven PostgreSQL and S3-compatible media support. No application
-code, model or migration changes when switching providers.
-
 ### Deployment architecture
-
-**Recommended free architecture (persistent):**
 
 ```text
 Browser
-   │  HTTPS
+   │ HTTPS
    ▼
-Render Free Web Service
+Render Free Web Service  (https://shopy-fmr2.onrender.com)
    ├── Gunicorn + Django
    ├── WhiteNoise  ──►  collected static files
    ├── Neon Free PostgreSQL  ◄── DATABASE_URL
    └── Backblaze B2 (S3 API)  ◄── SHOPY_MEDIA_STORAGE=s3
 ```
 
-| Component | Approved free service | Why |
+| Component | Service | Notes |
 | --- | --- | --- |
-| Django web app | Render Free web service | Native Python support, custom domains, managed TLS, 512 MB RAM |
-| Database | Neon Free PostgreSQL | Permanent free plan, 1 GB storage, scale-to-zero |
-| Media | Backblaze B2 | S3-compatible; 10 GB storage free; works with `django-storages` |
-| Static files | WhiteNoise | No extra service; collected at build time |
+| Django web app | Render Free web service | Build `bash build.sh`; explicit Gunicorn start command |
+| Database | Neon Free PostgreSQL | Use the **direct** connection string (no `-pooler`) |
+| Media | Backblaze B2 | S3-compatible application key; not the master key |
+| Static files | WhiteNoise | Collected during build; no separate static host |
 
-The full provider-specific checklist, environment variables and manual steps are
-in [`docs/DEPLOYMENT_RENDER_NEON_B2.md`](docs/DEPLOYMENT_RENDER_NEON_B2.md).
-
-Provider-specific points to remember:
-
-- Configure Render with an explicit Gunicorn Start Command; do not rely on the
-  `Procfile` (it is kept for Heroku-style platforms).
-- Render Free has **no shell**, so create the administrator locally against the
-  Neon database.
-- Use the Neon **direct** connection string (no `-pooler`) unless server-side
-  cursors are disabled.
-- B2 needs a manually created **S3-compatible application key**; the master key
-  does not work with the S3 API.
-- Use Render's default TCP health check, or verify `/` responds within the
-  5-second HTTP health-check limit.
-
-**Alternative:** **PythonAnywhere Beginner** is the simplest free option that
-keeps SQLite and media on persistent disk and requires no separate database or
-object store. The trade-offs are one web worker, a `username.pythonanywhere.com`
-URL with no custom domain, 512 MB storage and restricted outbound HTTP(S).
-`api.razorpay.com` is on PythonAnywhere's free allowlist, so Test Mode payments
-can work, but every other outbound integration must also be allowlisted.
-
-Do not commit provider-specific secrets or dashboards. Provider accounts and
-deploy buttons are owner actions.
+Full provider notes:
+[`docs/DEPLOYMENT_RENDER_NEON_B2.md`](docs/DEPLOYMENT_RENDER_NEON_B2.md).
 
 ### Free-tier comparison
 
-Verified against the providers' public documentation in December 2026. Limits
-can change; re-check before deployment.
+| Host | Django/WSGI | Persistent DB | Persistent media | Verdict |
+| --- | --- | --- | --- | --- |
+| **Render Free** | Yes | Neon Free via `DATABASE_URL` | Backblaze B2 via `SHOPY_MEDIA_STORAGE=s3` | **Chosen** — no paid services required |
+| Railway | Yes | PostgreSQL add-on usually billed after trial | Object storage usually billed | Viable but not free long-term |
+| Fly.io | Yes | Postgres/Volumes usually billed after allowance | Volumes billed | Viable but not free long-term |
+| PythonAnywhere | Yes (WSGI) | Free Postgres is limited | Local files persist but are host-bound | Useful alternative; not the live host |
 
-| Option | Django support | Free allowance | Database persistence | Media persistence | Static serving | Custom domain | Sleep / limits | Complexity |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **Render Hobby** | Native Python web service | 512 MB RAM, 0.1 CPU, 750 instance hours/month | Free Postgres only (1 GB, **expires after 30 days**); no persistent disk on free | **Ephemeral** unless paid persistent disk | WhiteNoise or static site | Yes, with managed TLS | Spins down after 15 min idle; ~1 min cold start; monthly bandwidth/build limits | Medium |
-| **PythonAnywhere Beginner** | Native Django web app | 1 web app, 1 web worker, 512 MB file storage | **Persistent** SQLite or MySQL | **Persistent** local files | Built-in static-file mapping | **No** (`username.pythonanywhere.com`) | Always available, but 1 worker; outbound HTTP(S) allowlist only; 100 CPU-seconds/day for consoles/tasks (not web apps) | Low |
-| **Neon Free** | Database only | 1 GB Postgres, 100 CU-hours, 5 GB egress per project; 5 GB object storage | **Yes**, permanent; data retained when compute scales to zero | **Yes**, via Object Storage | Not applicable | Not applicable | Compute scales to zero after 5 min; cold resume in under a second | Low–medium (database) |
-| **Backblaze B2** | Media only | First **10 GB storage** free; egress free up to **3× average monthly stored**; Class A/B/C calls free, first 2,500 Class D calls/day free | Not applicable | **Yes**, S3-compatible | Not applicable | Via CDN partner only | Storage/egress limits; confirm at signup whether a payment method is required | Low (media only) |
-| **Cloudinary Free** | Media only | 25 monthly credits (1 credit = 1 GB storage, 1 GB image bandwidth or 1,000 transformations) | Not applicable | **Yes**, managed media with CDN | Not applicable | Custom domain only on paid plans | Monthly credit limit | Low (media only) |
+Render sleeps on inactivity, so cold starts are expected. Neon and B2 remain
+persistent across deploys; static files are rebuilt by `collectstatic`.
 
-Notes:
+### Manual deploy
 
-- **Render Free Postgres is not a long-term free database**: it expires 30 days
-  after creation. Use Neon Free for a permanent free database.
-- **Backblaze B2 publishes 10 GB free storage** with egress up to 3× stored
-  data. Its pricing page lists credit card or invoice as the payment method, so
-  confirm at signup whether a payment method is required before creating an
-  account.
-- **Cloudinary** is a strong free media CDN, but this repository's built-in
-  remote backend is S3-compatible. Using Cloudinary would require adding a
-  Cloudinary storage package; that is intentionally not included.
-- **SQLite on Render Free is not persistent.** Do not treat it as production
-  storage.
+Deployment is deliberately manual — no automatic push/deploy hook is configured.
 
-### Production configuration
+1. Confirm `main` is pushed to <https://github.com/ranjith11102007/shopy>.
+2. In Render, open the SHOPY service → **Manual Deploy** → **Deploy latest commit**.
+3. Watch the build: install → `collectstatic` → `migrate` → Gunicorn start.
+4. Smoke test the storefront, admin, a ZIP import, a COD order, media URLs, and
+   (with Test Mode keys set) a Stripe test payment.
 
-Set these values on the hosting platform (not in Git):
+Production values are set in the Render dashboard, never in Git:
 
 ```dotenv
 DJANGO_DEBUG=False
 DJANGO_SECRET_KEY=<long random value>
-DJANGO_ALLOWED_HOSTS=your-app.example.com
-CSRF_TRUSTED_ORIGINS=https://your-app.example.com
+DJANGO_ALLOWED_HOSTS=shopy-fmr2.onrender.com
+CSRF_TRUSTED_ORIGINS=https://shopy-fmr2.onrender.com
 DJANGO_TRUST_X_FORWARDED_PROTO=True
-DJANGO_SECURE_SSL_REDIRECT=True
-DJANGO_SESSION_COOKIE_SECURE=True
-DJANGO_CSRF_COOKIE_SECURE=True
-DJANGO_SECURE_HSTS_SECONDS=31536000
-DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/DATABASE
+DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/DATABASE?sslmode=require
 DATABASE_SSL_REQUIRE=True
-DATABASE_CONN_MAX_AGE=600
 SHOPY_MEDIA_STORAGE=s3
 SHOPY_S3_BUCKET_NAME=<bucket>
 SHOPY_S3_ACCESS_KEY_ID=<key>
@@ -503,55 +495,26 @@ SHOPY_S3_SECRET_ACCESS_KEY=<secret>
 SHOPY_S3_ENDPOINT_URL=<endpoint>
 SHOPY_S3_REGION_NAME=<region>
 SHOPY_S3_LOCATION=media
-RAZORPAY_KEY_ID=<rzp_test_...>
-RAZORPAY_KEY_SECRET=<test secret>
-RAZORPAY_WEBHOOK_SECRET=<webhook secret>
-RAZORPAY_TEST_MODE=True
+STRIPE_PUBLISHABLE_KEY=<pk_test_...>
+STRIPE_SECRET_KEY=<sk_test_...>
+STRIPE_WEBHOOK_SECRET=<webhook secret>
+STRIPE_TEST_MODE=True
 ```
 
-Never put real values in `.env.example`, README, source code or logs.
+Render Free has no shell; create an administrator locally against Neon with
+`DATABASE_URL` set temporarily in the shell. Do not save the Neon URL in `.env`.
 
-### Approved deployment steps (Render + Neon + B2)
+### Persistence
 
-1. **Push the repository** to GitHub after owner review. Do not commit `.env`,
-   `db.sqlite3`, `.venv/`, `media/` or `staticfiles/`.
-2. **Create a Neon Free database** and copy the **direct** connection string
-   (no `-pooler`) into `DATABASE_URL`. Keep `sslmode=require` and set
-   `DATABASE_SSL_REQUIRE=True`.
-3. **Create a Backblaze B2 bucket and S3-compatible application key** (the
-   master key does not work with the S3 API). Set `SHOPY_MEDIA_STORAGE=s3` and
-   the `SHOPY_S3_*` variables. Confirm the 10 GB free allowance at signup.
-4. **Create a Render Free web service** and use:
-   - Python version: `3.11` (also requested by `.python-version`)
-   - Build command: `bash build.sh` (avoids the Windows executable-bit issue)
-   - Start command:
-     `gunicorn shopy.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 120 --log-file -`
-   - Health check: leave the default **TCP** check, or verify `/` stays within
-     the 5-second HTTP health-check limit
-   - Render is configured with an explicit Start Command; do not rely on the
-     `Procfile` (it is kept for Heroku-style platforms)
-5. **Add all environment variables** listed above. Set
-   `DJANGO_ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS` to the real
-   `<service>.onrender.com` host, and set `DJANGO_TRUST_X_FORWARDED_PROTO=True`.
-6. **Run migrations** through `build.sh` or the platform's release command.
-   `build.sh` never seeds users, products, orders or payments.
-7. **Collect static files** through `build.sh`. WhiteNoise serves
-   `staticfiles/`; no separate static host is required.
-8. **Create an administrator locally against Neon**, because Render Free has no
-   shell: temporarily set `DATABASE_URL` in the shell, run
-   `python manage.py createsuperuser`, then unset it. Do not save the Neon URL in
-   `.env`; see `docs/DEPLOYMENT_RENDER_NEON_B2.md` for commands.
-9. **Configure Razorpay Test Mode** keys and the webhook URL
-   `https://<service>.onrender.com/orders/payment/webhook/`. Keep Test Mode only.
-10. **Verify** the storefront, admin, a test order, a B2 image upload (including
-    persistence after a redeploy) and a Test Mode payment before sharing the link.
+| Host type | Database | Media |
+| --- | --- | --- |
+| Local development | SQLite `db.sqlite3` | Local `media/` |
+| Render Free | Neon PostgreSQL via `DATABASE_URL` | S3-compatible bucket via `SHOPY_MEDIA_STORAGE=s3` |
 
-The complete provider-specific checklist and environment variable table are in
-[`docs/DEPLOYMENT_RENDER_NEON_B2.md`](docs/DEPLOYMENT_RENDER_NEON_B2.md).
+Local SQLite and local media are preserved for development. No database file,
+migration, or existing upload is deleted by the deployment configuration.
 
 ### Production readiness commands
-
-Run these locally before deploying:
 
 ```bash
 python manage.py check
@@ -562,63 +525,6 @@ python manage.py collectstatic --noinput
 python manage.py test
 python -m pip check
 ```
-
-For a production-like deploy check without changing `.env`:
-
-**PowerShell:**
-
-```powershell
-$env:DJANGO_DEBUG="False"
-$env:DJANGO_ALLOWED_HOSTS="example.com"
-$env:CSRF_TRUSTED_ORIGINS="https://example.com"
-python manage.py check --deploy
-```
-
-**bash:**
-
-```bash
-DJANGO_DEBUG=False \
-DJANGO_ALLOWED_HOSTS=example.com \
-CSRF_TRUSTED_ORIGINS=https://example.com \
-python manage.py check --deploy
-```
-
-Expected result: no issues and no deployment warnings. `collectstatic` writes to
-the git-ignored `staticfiles/` directory.
-
-### Database and media persistence
-
-| Host type | Database | Media |
-| --- | --- | --- |
-| Local development | SQLite `db.sqlite3` | Local `media/` |
-| Render Free | Neon Free PostgreSQL via `DATABASE_URL` | S3-compatible bucket via `SHOPY_MEDIA_STORAGE=s3` |
-| PythonAnywhere Beginner | SQLite or MySQL on persistent disk | Local `media/` on persistent disk |
-| Any ephemeral host | Managed PostgreSQL required | Object storage required |
-
-Local SQLite and local media are intentionally preserved for development. No
-database file, migration or existing upload is deleted by the deployment
-configuration.
-
-### Security in production
-
-- `DEBUG=False` by default; HTTPS redirect, secure cookies and HSTS are enabled.
-- `X_FRAME_OPTIONS=DENY`, MIME sniffing protection and a same-origin referrer
-  policy are always on.
-- `SECURE_PROXY_SSL_HEADER` is opt-in through `DJANGO_TRUST_X_FORWARDED_PROTO`
-  and should only be enabled behind a trusted proxy.
-- CSRF protection, owner-only order access and server-side totals are unchanged.
-- Razorpay secrets remain server-side; Live Mode is refused.
-- WhiteNoise serves static files without exposing application secrets.
-- Logs go to stdout and never include credentials or payment data.
-
-### What is not done yet
-
-- No hosting-provider account has been created.
-- No live deployment or custom domain has been configured.
-- PostgreSQL connectivity has not been tested against a real external database.
-- Object-storage uploads have not been tested against a real bucket.
-- No CI/CD pipeline or automated deployment has been added.
-- No real payment, customer, order or product data has been created.
 
 ---
 
@@ -643,158 +549,118 @@ configuration.
 | `/orders/my-orders/` | `orders:order_list` | Login required |
 | `/orders/confirmation/<order_number>/` | `orders:confirmation` | Owner only |
 | `/orders/<order_number>/` | `orders:order_detail` | Owner only |
-| `/orders/payment/<order_number>/` | `orders:payment` | Owner only, TEST MODE page |
-| `/orders/payment/<order_number>/initiate/` | `orders:payment_initiate` | POST only, owner only |
-| `/orders/payment/callback/` | `orders:payment_callback` | POST only, CSRF protected |
-| `/orders/payment/cancel/` | `orders:payment_cancel` | POST only, owner only |
-| `/orders/payment/webhook/` | `orders:payment_webhook` | POST only, CSRF exempt, signature verified |
+| `/orders/payment/<order_number>/` | `orders:payment` | Owner only |
+| `/orders/payment/<order_number>/initiate/` | `orders:payment_initiate` | POST only |
+| `/orders/payment/<order_number>/success/` | `orders:payment_success` | Stripe return |
+| `/orders/payment/<order_number>/cancel/` | `orders:payment_cancel` | Owner only |
+| `/orders/payment/stripe/webhook/` | `orders:payment_webhook` | Signed Stripe webhook |
+| `/admin/products/product/import-zip/` | ZIP import | Admin only; preview + confirm |
 | `/admin/` | Django admin | Staff account required |
+
+CSV import/export uses the standard `django-import-export` admin URLs under
+Products and Categories.
 
 ---
 
 ## Testing
 
-Run the full suite:
-
 ```bash
 python manage.py test
 ```
 
-The suite contains the 239 Phase 1–6 tests plus 17 Phase 7 deployment-readiness
-tests (256 total):
+**Latest result: 253 tests, OK.** Focused suites:
+
+```bash
+python manage.py test products.test_zip_import   # 52 ZIP importer tests
+python manage.py test products.test_csv_import
+python manage.py test shopy.tests_deployment
+```
 
 | Area | Coverage |
 | --- | --- |
 | `accounts` | Registration, login, logout, redirects and access control |
 | `products` | Models, slugs, validation, uploads, catalogue, detail and admin |
+| `products.test_zip_import` | Sequential/natural image assignment, explicit paths, nested folders, formats, replacement, preservation, duplicates, storage failures, security, summary and admin flow |
+| `products.test_csv_import` | CSV import/export compatibility and image URLs |
 | `cart` | Session storage, stock, totals, views, CSRF and redirects |
-| `orders` | Checkout, atomic creation, snapshots, history and admin |
-| `orders.test_payments` | Razorpay Test Mode, callbacks, webhooks and failures |
+| `orders` | Checkout, atomic creation, snapshots, history, COD and admin |
+| `orders.test_payments` | Stripe Checkout, callbacks, webhooks and failures (mocked) |
 | `shopy.tests_deployment` | Production settings, database URL, S3 config, artifacts and secret hygiene |
 
-All payment responses are mocked. The deployment tests do not contact any
-external database, object store, payment gateway or hosting provider.
-
-Useful checks:
-
-```bash
-python manage.py check
-python manage.py check --deploy
-python manage.py makemigrations --check --dry-run
-python manage.py showmigrations
-python manage.py collectstatic --noinput
-python -m pip check
-```
+All payment responses are mocked. Deployment tests do not contact external
+databases, object stores, payment gateways or hosting providers.
 
 ---
 
 ## Security notes
 
-- No secrets are committed. `.env` is git-ignored; `.env.example` contains
-  placeholders only.
-- CSRF middleware is enabled, forms include `{% csrf_token %}` and cookies are
+- No secrets are committed. `.env` is git-ignored; `.env.example` has placeholders only.
+- CSRF middleware is enabled, forms include `{% csrf_token %}`, cookies are
   `HttpOnly` with `SameSite=Lax`.
 - Logout and all state-changing requests require POST.
 - Cart prices and order totals are recalculated from the database.
-- Cart redirect targets are restricted to safe local URLs.
 - Passwords are hashed and validated by Django.
 - Product images are validated by content, format, dimensions and size.
 - Inactive products are excluded from every public catalogue query.
 - Production mode enables HTTPS redirect, secure cookies and HSTS.
-- Razorpay secrets are never rendered, returned to the browser or logged.
-- Payment signatures are verified server-side; captured payments are re-fetched
-  from Razorpay before an order becomes paid.
-- Webhooks verify the raw body signature before parsing or changing anything.
+- Stripe secrets are never rendered, returned to the browser or logged; Stripe
+  sessions and webhook signatures are verified server-side.
+- ZIP imports validate CSV headers/data, image content, paths, archive size,
+  entry counts and compression ratios; no files are extracted to disk.
 - Payment attempts and webhook metadata are read-only in admin.
-- The Phase 7 secret scan checks for Live-Mode keys, AWS access keys and other
-  committed live credentials.
+- Deployment tests check for committed live keys and other credentials.
 
 ---
 
 ## Limitations
 
-- **No live deployment is included.** This repository prepares deployment but
-  does not create provider accounts, deploy the app or configure a domain.
-- **SQLite is local-development storage.** It is not suitable for ephemeral
-  production hosts. Use `DATABASE_URL` with PostgreSQL for production.
-- **Free hosting is not production-grade.** Free services sleep, throttle,
-  expire or have strict usage limits. See the comparison above.
-- **Render Free Postgres expires after 30 days.** Use a permanent free database
-  such as Neon for a long-lived demo.
-- **Media persistence depends on the host.** Local media works only on a
-  persistent disk; ephemeral hosts require the optional S3-compatible backend.
-- **No object storage upload has been verified.** The configuration exists, but
-  a real bucket and credentials are owner-provided.
-- **No real PostgreSQL connection has been verified.** The URL parsing and
-  settings are tested with a synthetic URL; an external database is required for
-  an end-to-end check.
-- **Razorpay Test Mode only.** Live Mode, refunds, subscriptions, payouts,
-  delivery tracking and coupons are not implemented.
-- **No email sending.** Password-reset and transactional email flows are not
-  included.
-- **No background worker or task queue.** Webhooks are processed synchronously.
-- **No CI/CD pipeline.** Checks are run manually.
-- **No custom analytics, reviews or ratings.** No metrics or testimonials are
-  claimed in this README.
-- **No seeded demo data.** The storefront is intentionally empty until an admin
-  adds records.
-- **The free media alternative Cloudinary is not wired in.** The built-in
-  remote backend is S3-compatible.
+- **Stripe Test Mode only.** Live Mode, refunds, subscriptions, payouts,
+  delivery tracking, coupons and email notifications are not implemented.
+- Online payment is disabled when Stripe keys are absent; **COD still works**.
+- **SQLite is local-development storage**; ephemeral hosts require `DATABASE_URL`.
+- **Media persistence depends on the host**; ephemeral hosts require
+  `SHOPY_MEDIA_STORAGE=s3`.
+- **Render Free sleeps after inactivity**; cold starts are expected.
+- **No background worker**; webhooks are processed synchronously.
+- **No CI/CD pipeline**; checks and deploys are run manually.
+- **No custom analytics, reviews or ratings.**
+- ZIP imports are admin-only and rate/size limited: 25 MB upload, 250 entries,
+  100 MB uncompressed, 10 MB per entry.
+- No real customer, order or payment data is seeded.
 
 ---
 
 ## Screenshots
 
-Add real screenshots after the owner reviews the running app. Placeholders are
-intentionally empty; no fabricated screenshots or metrics are included.
+Add real screenshots after owner review. Placeholders are intentionally empty;
+no fabricated screenshots or metrics are included.
 
 | Page | Placeholder |
 | --- | --- |
-| Homepage | `docs/screenshots/home.png` — _add screenshot_ |
-| Catalogue | `docs/screenshots/catalogue.png` — _add screenshot_ |
-| Product detail | `docs/screenshots/product-detail.png` — _add screenshot_ |
-| Cart | `docs/screenshots/cart.png` — _add screenshot_ |
-| Checkout review | `docs/screenshots/checkout-review.png` — _add screenshot_ |
-| Order confirmation | `docs/screenshots/order-confirmation.png` — _add screenshot_ |
-| Razorpay Test Mode payment | `docs/screenshots/payment-test-mode.png` — _add screenshot_ |
-| Admin orders | `docs/screenshots/admin-orders.png` — _add screenshot_ |
-
-Suggested embed format once files exist:
-
-```markdown
-![SHOPY homepage](docs/screenshots/home.png)
-```
+| Homepage | `docs/screenshots/home.png` |
+| Catalogue | `docs/screenshots/catalogue.png` |
+| Product detail | `docs/screenshots/product-detail.png` |
+| Cart | `docs/screenshots/cart.png` |
+| Checkout review | `docs/screenshots/checkout-review.png` |
+| Order confirmation | `docs/screenshots/order-confirmation.png` |
+| Stripe Test Mode payment | `docs/screenshots/payment-test-mode.png` |
+| ZIP import summary | `docs/screenshots/zip-import.png` |
+| Admin orders | `docs/screenshots/admin-orders.png` |
 
 ---
 
-## GitHub preparation
+## Repository
 
-The local repository already exists on branch `master` with no commits and no
-remotes. The preferred public repository name is **`CodeAlpha_Ecommerce_Store`**.
-Do not create the remote, push or change public repository settings without the
-owner's approval.
+- Branch: `main`
+- Remote: `https://github.com/ranjith11102007/shopy.git`
+- Recent commits:
+  - `c068abc` — automatic sequential ZIP image assignment and unused reporting
+  - `22a08d9` — universal ZIP image matching, storage and summary accounting
+  - `c19200a` — universal ZIP category/product/image importer
+  - `7ef5dbe` — Stripe Test Mode checkout with COD
 
-Before the first commit, confirm:
-
-- `.env` is ignored and never staged.
-- `db.sqlite3` is ignored and never staged.
-- `.venv/`, `media/`, `staticfiles/` and `__pycache__/` are ignored.
-- `.env.example` contains placeholders only.
-- No Live-Mode Razorpay keys, cloud access keys or real passwords are present.
-- The README screenshot placeholders are replaced with real screenshots.
-
-Suggested commands after owner approval:
-
-```bash
-git status
-git add .
-git status
-git commit -m "Complete SHOPY Phase 7 deployment readiness"
-git remote add origin https://github.com/<owner>/CodeAlpha_Ecommerce_Store.git
-git push -u origin master
-```
-
-The commit and push are **not executed** as part of Phase 7.
+Commits and pushes are owner-approved actions; the application does not deploy
+itself. Deploy from Render's **Manual Deploy** using the latest `main`.
 
 ---
 
@@ -802,34 +668,26 @@ The commit and push are **not executed** as part of Phase 7.
 
 | Item | Status |
 | --- | --- |
-| Phase 1–6 application complete | Complete |
-| Phase 7 production configuration | Complete (local) |
+| Phases 1–7 application complete | Complete |
+| CSV/ZIP catalog import and automatic image assignment | Complete |
 | README with setup, features and limitations | Complete |
-| Automated test suite | Complete |
-| Deployment-readiness checks | Complete (local) |
+| Automated test suite (253 tests) | Complete |
+| Deployment-readiness checks | Complete |
 | Secret scan and `.gitignore` review | Complete |
+| GitHub repository created and pushed | Complete |
+| Live deployment on Render | Complete |
 | Real screenshots added | Waiting for owner |
-| GitHub repository created/pushed | Waiting for owner approval |
-| Live deployment and custom domain | Waiting for owner approval |
-| Razorpay Test Mode keys configured on the host | Waiting for owner |
-| End-to-end PostgreSQL test | Not tested (no external database) |
-| End-to-end object-storage upload test | Not tested (no bucket) |
+| Stripe Test Mode payment smoke test on live site | Recommended |
+| CodeAlpha submission form | Owner action |
 | LinkedIn post | Draft only; not published |
-| CodeAlpha submission form | Not submitted |
-| Live Mode payments | Not applicable (Test Mode only) |
-
-No external submission, post, repository creation or deployment has been
-performed.
 
 ---
 
 ## Roadmap
 
-1. Owner review of the Phase 7 changes.
-2. Create the GitHub repository and push the reviewed commit.
-3. Create the free database and media bucket, then deploy.
-4. Add real screenshots and run the deployed smoke test.
-5. Later: refunds, delivery tracking, discounts, email notifications,
+1. Add real screenshots and finish the live smoke test (ZIP import, COD order,
+   Stripe test payment).
+2. Later: refunds, delivery tracking, discounts, email notifications,
    accessibility audit, performance tuning and CI/CD.
 
 ---
@@ -840,32 +698,34 @@ performed.
 Create `.env` from `.env.example` and set a generated key.
 
 **PowerShell will not activate the virtual environment**
-Run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`, then activate
-again.
+Run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`, then activate again.
 
 **Product images do not appear locally**
-Confirm `DEBUG=True` in `.env` and that the file exists under `media/products/`.
+Confirm `DEBUG=True` and that the file exists under `media/products/`.
 
 **Product images do not appear in production**
-Set `SHOPY_MEDIA_STORAGE=s3` and all required `SHOPY_S3_*` values, or attach a
-persistent disk and keep local media storage.
+Set `SHOPY_MEDIA_STORAGE=s3` and all `SHOPY_S3_*` values, or use a persistent
+disk with local media storage.
+
+**ZIP import attaches no images**
+Leave `image_url` blank for automatic assignment, or supply a valid relative ZIP
+path. Check the preview's **Assigned image** column and the summary's
+**Images failed / Images unused** counts. Only JPG/JPEG/PNG/WebP are accepted.
 
 **Styles do not load in production**
-Run `python manage.py collectstatic --noinput` during the build. WhiteNoise
-serves the collected files from `staticfiles/`.
+Run `collectstatic` during the build; WhiteNoise serves `staticfiles/`.
 
 **`check --deploy` warns about HTTPS**
-Set `DJANGO_DEBUG=False`, a real host in `DJANGO_ALLOWED_HOSTS`, and keep
-`DJANGO_SECURE_SSL_REDIRECT=True`. Behind a proxy, also set
-`DJANGO_TRUST_X_FORWARDED_PROTO=True`.
+Set `DJANGO_DEBUG=False`, a real host in `DJANGO_ALLOWED_HOSTS`, keep
+`DJANGO_SECURE_SSL_REDIRECT=True`, and set
+`DJANGO_TRUST_X_FORWARDED_PROTO=True` behind a proxy.
 
 **Database connection fails in production**
-Use the provider's connection string, set `DATABASE_SSL_REQUIRE=True` when
-required, and run migrations through the release/build step.
+Use the provider's direct connection string and run migrations through the build step.
 
 **Payments show "unavailable"**
-Set Razorpay **Test Mode** keys and keep `RAZORPAY_TEST_MODE=True`. Live Mode is
-intentionally rejected.
+Set Stripe **Test Mode** keys and keep `STRIPE_TEST_MODE=True`. Live keys are
+intentionally rejected. COD remains available without Stripe keys.
 
 ---
 

@@ -108,7 +108,7 @@
                         </ol>
                     {% elif order.payment_status == "payment_successful" %}
                         <ol class="order-next-steps">
-                            <li>Your payment was captured and verified by Razorpay.</li>
+                            <li>Your payment was captured and verified by Stripe.</li>
                             <li>Your order is recorded and ready for processing.</li>
                             <li>You can revisit this order any time from your order history.</li>
                         </ol>
@@ -127,7 +127,7 @@
                     {% else %}
                         <ol class="order-next-steps">
                             <li>Your order is recorded with payment pending.</li>
-                            <li>Complete payment securely through Razorpay Test Mode.</li>
+                            <li>Complete payment securely through Stripe Test Mode.</li>
                             <li>Your order is only marked paid after server verification.</li>
                         </ol>
                     {% endif %}

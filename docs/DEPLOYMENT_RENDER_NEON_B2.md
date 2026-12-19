@@ -14,7 +14,7 @@ Render Free web service (Gunicorn + Django)
    ├── WhiteNoise  ──►  collected static files
    ├── Neon Free PostgreSQL  ◄── DATABASE_URL (direct endpoint)
    ├── Backblaze B2 (S3 API)  ◄── SHOPY_MEDIA_STORAGE=s3
-   └── Razorpay Test Mode only
+   └── Stripe Test Mode only
 ```
 
 ---
@@ -22,7 +22,7 @@ Render Free web service (Gunicorn + Django)
 ## 1. Compatibility verification (done locally)
 
 These checks used synthetic, non-secret values. They did **not** contact Render,
-Neon, B2 or Razorpay.
+Neon, B2 or Stripe.
 
 | Area | Check | Result |
 | --- | --- | --- |
@@ -40,7 +40,7 @@ Neon, B2 or Razorpay.
 | B2 | Generated media URL | `https://s3.us-west-004.backblazeb2.com/<bucket>/media/products/example.jpg` (path-style, valid per B2) |
 | B2 | Object ACL behaviour | `default_acl=None` avoids unsupported object ACLs |
 | WhiteNoise | Middleware after `SecurityMiddleware`; compressed storage | Compatible |
-| Razorpay | `RAZORPAY_TEST_MODE=True`; Live Mode rejected | Compatible |
+| Stripe | `STRIPE_TEST_MODE=True`; Live Mode rejected | Compatible |
 | Settings | `check --deploy` with Render + Neon + B2-shaped env | Exit 0, no issues |
 
 Verified commands included a subprocess settings import, `dj_database_url.parse`,
@@ -63,7 +63,7 @@ provider values.
    not work with the S3 API.
 6. **B2 bucket access:** a public bucket is simplest for product images. For a
    private bucket, set `SHOPY_S3_QUERYSTRING_AUTH=True` (signed, expiring URLs).
-7. **Razorpay webhooks are unreliable while a Free Render service is asleep.**
+7. **Stripe webhooks are unreliable while a Free Render service is asleep.**
    The browser callback is the reliable Test Mode path; configure the webhook but
    do not depend on it for a live demo.
 8. **Render Free may throttle service-initiated traffic** (external Neon and B2
@@ -79,7 +79,7 @@ provider values.
 | Render | Account + Free **Web Service** | Choose a region near Neon and B2 |
 | Neon | Free project + database | Copy the **direct** connection string |
 | Backblaze B2 | Account + bucket + S3-compatible application key | Confirm the free allowance at signup |
-| Razorpay | **Test Mode** key ID, key secret, webhook secret | Never use Live Mode |
+| Stripe | **Test Mode** key ID, key secret, webhook secret | Never use Live Mode |
 
 ### Backblaze B2 free allowance (published December 2026)
 
@@ -151,14 +151,14 @@ Do **not** include `-pooler` in the host unless server-side cursors are disabled
 | `SHOPY_S3_MEDIA_URL` | No | No | Empty; `ImageField.url` already returns the B2 URL |
 | `SHOPY_MEDIA_URL` | No | No | `media/` (local default; not used for B2 URLs) |
 
-### Payments (Razorpay Test Mode only)
+### Payments (Stripe Test Mode only)
 
 | Variable | Required | Secret | Production value |
 | --- | --- | --- | --- |
-| `RAZORPAY_KEY_ID` | For payments | No (public in browser) | `rzp_test_...` |
-| `RAZORPAY_KEY_SECRET` | For payments | **Yes** | Test Mode key secret |
-| `RAZORPAY_WEBHOOK_SECRET` | For webhooks | **Yes** | Webhook signing secret |
-| `RAZORPAY_TEST_MODE` | Yes | No | `True` |
+| `STRIPE_PUBLISHABLE_KEY` | For payments | No (browser-safe) | `pk_test_...` |
+| `STRIPE_SECRET_KEY` | For payments | **Yes** | `sk_test_...` |
+| `STRIPE_WEBHOOK_SECRET` | For webhooks | **Yes** | `whsec_...` |
+| `STRIPE_TEST_MODE` | Yes | No | `True` |
 
 ### Provided automatically by Render — do not set manually
 
@@ -237,17 +237,18 @@ For a private bucket, set it to `True`; URLs will be time-limited.
 
 ---
 
-## 7. Razorpay Test Mode setup (manual)
+## 7. Stripe Test Mode setup (manual)
 
-1. In the Razorpay dashboard, switch to **Test Mode**.
-2. Copy the Test **Key ID** (`rzp_test_...`) and **Key Secret** into Render.
+1. In the Stripe dashboard, switch to **Test Mode**.
+2. Copy the Test **Publishable key** (`pk_test_...`) and **Secret key**
+   (`sk_test_...`) into Render.
 3. Create a webhook for
-   `https://<service>.onrender.com/orders/payment/webhook/` and copy its secret
-   into `RAZORPAY_WEBHOOK_SECRET`.
-4. Keep `RAZORPAY_TEST_MODE=True`. The app refuses to start with Live Mode.
+   `https://<service>.onrender.com/orders/payment/stripe/webhook/` and copy its
+   signing secret into `STRIPE_WEBHOOK_SECRET`.
+4. Keep `STRIPE_TEST_MODE=True`. A `sk_live_...` secret is refused.
 5. Do not enter real card, UPI, OTP or bank data at any point.
 
-Webhook caveat: a sleeping Render Free service can miss Razorpay's short webhook
+Webhook caveat: a sleeping Render Free service can miss Stripe's short webhook
 timeout. The browser callback remains the reliable Test Mode verification path.
 
 ---
@@ -311,10 +312,10 @@ DATABASE_URL="postgresql://USER:PASSWORD@ep-xxx.REGION.aws.neon.tech/DBNAME?sslm
 The shell variable overrides the empty `DATABASE_URL` in `.env`, so the local
 `db.sqlite3` is not touched. Do not save the Neon URL in `.env`.
 
-### Phase 5 — Razorpay Test Mode
+### Phase 5 — Stripe Test Mode
 
 - [ ] Add the Test Mode key ID, key secret and webhook secret in Render.
-- [ ] Add the webhook URL in the Razorpay **Test Mode** dashboard.
+- [ ] Add the webhook URL in the Stripe **Test Mode** dashboard.
 - [ ] Redeploy or restart so the new environment variables load.
 
 ### Phase 6 — Deployed smoke test
@@ -329,7 +330,7 @@ The shell variable overrides the empty `DATABASE_URL` in `.env`, so the local
 - [ ] Add to cart, update quantity, remove an item.
 - [ ] Register/sign in, complete checkout, place an order.
 - [ ] Open the order confirmation and order history.
-- [ ] Complete a Razorpay **Test Mode** payment; confirm the callback marks the
+- [ ] Complete a Stripe **Test Mode** payment; confirm the callback marks the
       order paid.
 - [ ] Confirm Live Mode is rejected and no real payment data is requested.
 - [ ] Confirm `DEBUG` is off (no debug pages) and cookies are HTTPS-only.
@@ -420,14 +421,14 @@ all exit 0.
 - Neon Free scales to zero and has 1 GB storage / 100 CU-hours / 5 GB egress.
 - B2 Free covers 10 GB storage and egress up to 3× stored data; confirm signup
   requirements.
-- Razorpay webhooks may time out while Render is asleep; use the callback for the
+- Stripe webhooks may time out while Render is asleep; use the callback for the
   demo.
 - No end-to-end external verification has been performed: Neon connectivity,
-  B2 uploads, Render deploy and Razorpay Test Mode payment are all still
+  B2 uploads, Render deploy and Stripe Test Mode payment are all still
   untested until the owner performs the manual steps.
 - Linux `psycopg[binary]` wheel availability, Gunicorn memory use and B2
   throughput on Render Free are expected but unverified until the first deploy.
-- Razorpay **Test Mode only**; Live Mode is intentionally refused.
+- Stripe **Test Mode only**; Live Mode is intentionally refused.
 
 ---
 
@@ -440,7 +441,7 @@ all exit 0.
 5. Add all environment variables from §3.
 6. Deploy and confirm build, migrations, static files and HTTPS.
 7. Create the administrator locally against Neon (Render Free has no shell).
-8. Add Razorpay Test Mode keys and the webhook URL.
+8. Add Stripe Test Mode keys and the webhook URL.
 9. Run the deployed smoke test, including a B2 image upload and a Test Mode
    payment.
 10. Add screenshots, update README links, and submit/publish only after owner
