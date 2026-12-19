@@ -18,6 +18,17 @@ PROVIDER_STRIPE = "stripe"
 PAYMENT_CURRENCY = "INR"
 PAISE_PER_RUPEE = Decimal("100")
 
+# Only the exception class name is ever exposed to the browser. Stripe messages
+# can contain key fragments, so they are never returned or logged.
+SAFE_STRIPE_ERROR_TYPES = {
+    "APIConnectionError",
+    "AuthenticationError",
+    "InvalidRequestError",
+    "PermissionError",
+    "RateLimitError",
+    "StripeError",
+}
+
 
 class PaymentConfigurationError(Exception):
     """Raised when online payment cannot be used safely."""
@@ -112,8 +123,16 @@ def create_checkout_session(order, *, success_url: str, cancel_url: str):
             cancel_url=cancel_url,
         )
     except Exception as exc:
-        logger.warning("Stripe session creation failed for order %s (%s).", order.order_number, type(exc).__name__)
-        raise PaymentGatewayError("The payment gateway could not start this payment. Please try again.") from exc
+        error_type = type(exc).__name__
+        safe_type = error_type if error_type in SAFE_STRIPE_ERROR_TYPES else "GatewayError"
+        logger.warning(
+            "Stripe session creation failed for order %s (%s).",
+            order.order_number,
+            safe_type,
+        )
+        raise PaymentGatewayError(
+            f"The payment gateway could not start this payment ({safe_type}). Please try again."
+        ) from exc
 
     session_id = str(getattr(session, "id", "") or (session.get("id") if isinstance(session, dict) else "") or "").strip()
     session_url = str(getattr(session, "url", "") or (session.get("url") if isinstance(session, dict) else "") or "").strip()

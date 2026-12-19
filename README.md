@@ -568,7 +568,7 @@ Products and Categories.
 python manage.py test
 ```
 
-**Latest result: 253 tests, OK.** Focused suites:
+**Latest result: 254 tests, OK.** Focused suites:
 
 ```bash
 python manage.py test products.test_zip_import   # 52 ZIP importer tests
@@ -671,7 +671,7 @@ itself. Deploy from Render's **Manual Deploy** using the latest `main`.
 | Phases 1–7 application complete | Complete |
 | CSV/ZIP catalog import and automatic image assignment | Complete |
 | README with setup, features and limitations | Complete |
-| Automated test suite (253 tests) | Complete |
+| Automated test suite (254 tests) | Complete |
 | Deployment-readiness checks | Complete |
 | Secret scan and `.gitignore` review | Complete |
 | GitHub repository created and pushed | Complete |

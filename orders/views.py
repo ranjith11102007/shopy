@@ -514,8 +514,9 @@ def payment_initiate(request, order_number):
         )
     except gateway.PaymentConfigurationError:
         return _json_error("Online payment is not configured right now.", 503)
-    except gateway.PaymentGatewayError:
-        return _json_error("The payment could not be started right now. Please try again.", 502)
+    except gateway.PaymentGatewayError as exc:
+        # Messages raised by the gateway layer contain only safe, generic details.
+        return _json_error(str(exc), 502)
 
     try:
         attempt = PaymentAttempt.objects.create(

@@ -183,9 +183,24 @@ class PaymentInitiationTests(TestCase):
         self.assertEqual(response.status_code, 502)
         self.assertEqual(
             response.json()["error"],
-            "The payment could not be started right now. Please try again.",
+            "gateway rejected the request",
         )
         self.assertFalse(PaymentAttempt.objects.exists())
+
+    @override_settings(DEBUG=False)
+    def test_safe_gateway_error_type_is_returned_to_the_browser(self):
+        with patch(
+            "orders.views.gateway.create_checkout_session",
+            side_effect=gateway.PaymentGatewayError(
+                "The payment gateway could not start this payment "
+                "(InvalidRequestError). Please try again."
+            ),
+        ):
+            response = self.client.post(initiate_url(self.order))
+
+        self.assertEqual(response.status_code, 502)
+        self.assertIn("InvalidRequestError", response.json()["error"])
+        self.assertNotIn("sk_test_", response.json()["error"])
 
     @override_settings(DEBUG=False)
     def test_missing_configuration_returns_a_safe_error(self):
