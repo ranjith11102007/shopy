@@ -199,12 +199,12 @@ class PaymentAttempt(models.Model):
         default=Provider.STRIPE,
     )
     gateway_order_id = models.CharField(
-        max_length=64,
+        max_length=255,
         unique=True,
         editable=False,
     )
     gateway_payment_id = models.CharField(
-        max_length=64,
+        max_length=255,
         blank=True,
         editable=False,
     )
@@ -273,10 +273,10 @@ class PaymentWebhookEvent(models.Model):
     persisted because it can contain customer and payment details.
     """
 
-    event_id = models.CharField(max_length=128, unique=True, editable=False)
+    event_id = models.CharField(max_length=255, unique=True, editable=False)
     event_type = models.CharField(max_length=80, blank=True)
-    gateway_order_id = models.CharField(max_length=64, blank=True)
-    gateway_payment_id = models.CharField(max_length=64, blank=True)
+    gateway_order_id = models.CharField(max_length=255, blank=True)
+    gateway_payment_id = models.CharField(max_length=255, blank=True)
     processed = models.BooleanField(default=False)
     note = models.CharField(max_length=120, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

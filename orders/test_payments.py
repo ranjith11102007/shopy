@@ -16,6 +16,8 @@ User = get_user_model()
 PASSWORD = "Sh0pyPass!2026"
 
 SESSION_ID = "cs_test_payment_123"
+# A realistic Stripe Checkout Session ID is far longer than the old varchar(64).
+LONG_SESSION_ID = "cs_test_" + "a" * 120
 PAYMENT_ID = "pi_test_payment_123"
 CHECKOUT_URL = "https://checkout.stripe.com/c/pay/cs_test_payment_123"
 
@@ -215,6 +217,26 @@ class PaymentInitiationTests(TestCase):
             response.json()["error"],
             "Online payment is not configured right now.",
         )
+
+    @override_settings(DEBUG=False)
+    def test_realistic_length_stripe_session_id_is_stored(self):
+        result = dict(self.result, id=LONG_SESSION_ID)
+        with patch(
+            "orders.views.gateway.create_checkout_session",
+            return_value=result,
+        ):
+            response = self.client.post(initiate_url(self.order))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            PaymentAttempt.objects.get().gateway_order_id,
+            LONG_SESSION_ID,
+        )
+        for model in (PaymentAttempt, PaymentWebhookEvent):
+            self.assertGreaterEqual(
+                model._meta.get_field("gateway_order_id").max_length,
+                len(LONG_SESSION_ID),
+            )
 
     def test_cod_order_cannot_start_a_stripe_session(self):
         cod_order = make_order(
