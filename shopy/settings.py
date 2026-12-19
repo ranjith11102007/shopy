@@ -232,21 +232,24 @@ FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 SHOPY_CURRENCY_SYMBOL = os.getenv("SHOPY_CURRENCY_SYMBOL", "₹")
 
 
-# Payment gateway (Razorpay Test Mode only) --------------------------------
+# Payment gateway (Stripe Test Mode supported) ------------------------------
 # Secrets are read from the environment and are never rendered in templates,
 # returned to the browser or written to logs. Missing values are handled safely
-# by the payment service; Live Mode is refused outright.
+# by the payment service.
 
-RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID", "").strip()
-RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET", "").strip()
-RAZORPAY_WEBHOOK_SECRET = os.getenv("RAZORPAY_WEBHOOK_SECRET", "").strip()
-RAZORPAY_TEST_MODE = env_bool("RAZORPAY_TEST_MODE", True)
+STRIPE_PUBLISHABLE_KEY = os.getenv("STRIPE_PUBLISHABLE_KEY", "").strip()
+STRIPE_SECRET_KEY = os.getenv("STRIPE_SECRET_KEY", "").strip()
+STRIPE_WEBHOOK_SECRET = os.getenv("STRIPE_WEBHOOK_SECRET", "").strip()
+STRIPE_TEST_MODE = env_bool("STRIPE_TEST_MODE", True)
 
-if not RAZORPAY_TEST_MODE:
+if STRIPE_TEST_MODE and STRIPE_SECRET_KEY.startswith("sk_live_"):
     raise ImproperlyConfigured(
-        "SHOPY only supports Razorpay Test Mode. Set RAZORPAY_TEST_MODE=True."
+        "STRIPE_TEST_MODE=True but a live Stripe secret key was provided."
     )
-
+if (not STRIPE_TEST_MODE) and STRIPE_SECRET_KEY.startswith("sk_test_"):
+    raise ImproperlyConfigured(
+        "STRIPE_TEST_MODE=False but a test Stripe secret key was provided."
+    )
 
 # Default primary key -------------------------------------------------------
 

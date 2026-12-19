@@ -1,8 +1,8 @@
-{% extends "base.html" %}
+﻿{% extends "base.html" %}
 {% load static shop_format %}
 
-{% block title %}Pay for order {{ order.order_number }} — SHOPY{% endblock %}
-{% block meta_description %}Pay securely for SHOPY order {{ order.order_number }} using the Razorpay Test Mode checkout.{% endblock %}
+{% block title %}Pay for order {{ order.order_number }} - SHOPY{% endblock %}
+{% block meta_description %}Pay securely for SHOPY order {{ order.order_number }} using Stripe Test Mode checkout.{% endblock %}
 
 {% block content %}
 <section class="page-banner payment-banner">
@@ -35,10 +35,8 @@
         </ol>
 
         <div class="payment-test-note" role="note">
-            <strong>Razorpay Test Mode.</strong>
-            This page uses test credentials only. Use Razorpay's documented test
-            payment methods. No real money is collected and no live payment can be
-            started from SHOPY.
+            <strong>Stripe Test Mode.</strong>
+            This page uses test credentials only. Use Stripe test payment methods (no real money is collected).
         </div>
 
         <div class="checkout-layout">
@@ -64,10 +62,10 @@
                 <section class="panel payment-info" aria-labelledby="payment-info-heading">
                     <h2 id="payment-info-heading" class="panel__title">How payment works</h2>
                     <ul class="payment-info__list">
-                        <li>The payment order and amount are created on the SHOPY server.</li>
-                        <li>Razorpay's official Checkout collects your payment details.</li>
-                        <li>SHOPY never receives or stores your card number, CVV, UPI PIN or OTP.</li>
-                        <li>Your order is marked paid only after the signature and captured payment are verified on the server.</li>
+                        <li>The payment amount is created on the SHOPY server from your saved order.</li>
+                        <li>Stripe Checkout securely collects your payment details.</li>
+                        <li>SHOPY never receives or stores your card number, CVC or PIN.</li>
+                        <li>Your order is marked paid only after Stripe payment is verified on the server.</li>
                     </ul>
                 </section>
             </div>
@@ -86,14 +84,13 @@
                             id="payment-start"
                             class="btn btn--primary btn--large btn--full"
                             type="button"
-                            data-loading-label="Opening Razorpay…"
+                            data-loading-label="Redirecting to Stripe…"
                         >
-                            Pay securely
+                            Pay securely with Stripe
                         </button>
                     {% else %}
                         <div class="payment-unavailable" role="alert">
-                            Online payment is not configured right now. Add Razorpay
-                            Test Mode credentials to enable it.
+                            Online payment is not configured right now. Add Stripe Test Mode keys to enable it.
                         </div>
                         <button class="btn btn--primary btn--large btn--full" type="button" disabled aria-disabled="true">
                             Payment unavailable
@@ -103,8 +100,7 @@
                     <p id="payment-status" class="payment-status" role="status" aria-live="polite"></p>
 
                     <p class="order-summary__note">
-                        Test Mode only. No real money is collected. SHOPY never stores
-                        card numbers, CVVs, UPI PINs or OTPs.
+                        Test Mode only. No real money is collected. SHOPY never stores card numbers or CVC.
                     </p>
                     <a class="order-summary__link" href="{% url 'orders:order_detail' order.order_number %}">Return to order details</a>
                 </div>
@@ -118,6 +114,5 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="https://checkout.razorpay.com/v1/checkout.js" defer></script>
 <script src="{% static 'js/payment.js' %}" defer></script>
 {% endblock %}

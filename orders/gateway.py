@@ -1,13 +1,8 @@
-"""Server-side Razorpay Test Mode integration for SHOPY payments.
+﻿"""Server-side Stripe Test Mode integration for SHOPY payments.
 
-Only the public key ID ever leaves the server. The key secret and webhook
+Only the publishable key ever leaves the server. The secret key and webhook
 secret stay in the environment and are never placed in templates, JSON
 responses or log messages.
-
-The Razorpay SDK is used for order creation, payment-signature verification,
-webhook-signature verification and trusted payment lookups. Every function
-reads configuration dynamically so Django's ``override_settings`` and safe
-runtime checks behave correctly.
 """
 
 import logging
@@ -15,16 +10,13 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from django.conf import settings
 
-import razorpay
-from razorpay.errors import SignatureVerificationError
+import stripe
 
 logger = logging.getLogger(__name__)
 
-PROVIDER_RAZORPAY = "razorpay"
+PROVIDER_STRIPE = "stripe"
 PAYMENT_CURRENCY = "INR"
 PAISE_PER_RUPEE = Decimal("100")
-TEST_KEY_PREFIX = "rzp_test_"
-LIVE_KEY_PREFIX = "rzp_live_"
 
 
 class PaymentConfigurationError(Exception):
@@ -40,249 +32,155 @@ class PaymentVerificationError(Exception):
 
 
 def test_mode_enabled() -> bool:
-    """Return whether Test Mode is active, refusing anything else."""
-    return bool(getattr(settings, "RAZORPAY_TEST_MODE", True))
+    return bool(getattr(settings, "STRIPE_TEST_MODE", True))
 
 
-def validate_test_mode() -> None:
-    """Reject Live Mode and Live-Mode keys outright."""
-    if not test_mode_enabled():
-        raise PaymentConfigurationError(
-            "Live Mode is not supported. SHOPY only accepts Razorpay Test Mode."
-        )
-    key_id = str(getattr(settings, "RAZORPAY_KEY_ID", "") or "").strip()
-    if key_id.startswith(LIVE_KEY_PREFIX):
-        raise PaymentConfigurationError(
-            "A Razorpay Live-Mode key was supplied. Use Test Mode keys only."
-        )
+def _secret_key() -> str:
+    return str(getattr(settings, "STRIPE_SECRET_KEY", "") or "").strip()
+
+
+def _publishable_key() -> str:
+    return str(getattr(settings, "STRIPE_PUBLISHABLE_KEY", "") or "").strip()
 
 
 def gateway_configured() -> bool:
-    """Return True when order creation and payment verification can run."""
-    validate_test_mode()
-    key_id = str(getattr(settings, "RAZORPAY_KEY_ID", "") or "").strip()
-    key_secret = str(getattr(settings, "RAZORPAY_KEY_SECRET", "") or "").strip()
-    if not key_id or not key_secret:
+    key = _secret_key()
+    pub = _publishable_key()
+    if not key or not pub:
         return False
-    if key_id.startswith(LIVE_KEY_PREFIX):
+    if test_mode_enabled() and key.startswith("sk_live_"):
+        return False
+    if (not test_mode_enabled()) and key.startswith("sk_test_"):
         return False
     return True
 
 
 def webhook_configured() -> bool:
-    """Return True when webhook signatures can be verified."""
-    validate_test_mode()
-    secret = str(getattr(settings, "RAZORPAY_WEBHOOK_SECRET", "") or "").strip()
-    return bool(secret)
+    return bool(str(getattr(settings, "STRIPE_WEBHOOK_SECRET", "") or "").strip())
 
 
 def inr_to_paise(amount) -> int:
-    """Convert a Decimal rupee amount into integer paise without floats."""
     try:
         value = Decimal(amount)
     except (InvalidOperation, TypeError, ValueError) as exc:
         raise PaymentGatewayError("The order amount is invalid.") from exc
     if not value.is_finite() or value <= Decimal("0.00"):
         raise PaymentGatewayError("The order amount is invalid.")
-    paise = (value * PAISE_PER_RUPEE).quantize(
-        Decimal("1"),
-        rounding=ROUND_HALF_UP,
-    )
+    paise = (value * PAISE_PER_RUPEE).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
     if paise <= 0:
         raise PaymentGatewayError("The order amount is invalid.")
     return int(paise)
 
 
-def _client():
-    """Return a Razorpay client, or raise a safe configuration error."""
-    validate_test_mode()
-    key_id = str(getattr(settings, "RAZORPAY_KEY_ID", "") or "").strip()
-    key_secret = str(getattr(settings, "RAZORPAY_KEY_SECRET", "") or "").strip()
-    if not key_id or not key_secret:
-        raise PaymentConfigurationError(
-            "Online payment is not configured. Add Razorpay Test Mode keys."
-        )
-    if key_id.startswith(LIVE_KEY_PREFIX):
-        raise PaymentConfigurationError(
-            "A Razorpay Live-Mode key was supplied. Use Test Mode keys only."
-        )
-    return razorpay.Client(auth=(key_id, key_secret))
+def _configure():
+    key = _secret_key()
+    if not key:
+        raise PaymentConfigurationError("Online payment is not configured. Add Stripe Test Mode keys.")
+    if test_mode_enabled() and key.startswith("sk_live_"):
+        raise PaymentConfigurationError("A Stripe live key was supplied. Use Test Mode keys only.")
+    if (not test_mode_enabled()) and key.startswith("sk_test_"):
+        raise PaymentConfigurationError("A Stripe test key was supplied while live mode is configured.")
+    stripe.api_key = key
 
 
-def create_gateway_order(order):
-    """Create a Razorpay order for a stored SHOPY order.
+def create_checkout_session(order, *, success_url: str, cancel_url: str):
+    """Create a Stripe Checkout Session for a stored SHOPY order.
 
-    The amount always comes from the stored order total, never from the
-    browser. Returns only the gateway order ID, paise amount and currency.
+    Amount always comes from the stored order total, never from the browser.
     """
+    _configure()
     amount_paise = inr_to_paise(order.total_amount)
-    client = _client()
-    payload = {
-        "amount": amount_paise,
-        "currency": PAYMENT_CURRENCY,
-        "receipt": order.order_number,
-        "payment_capture": 1,
-        "notes": {"shopy_order_number": order.order_number},
-    }
     try:
-        response = client.order.create(payload)
-    except Exception as exc:  # Gateway/network errors must not leak details.
-        logger.warning(
-            "Razorpay order creation failed for order %s (%s).",
-            order.order_number,
-            type(exc).__name__,
+        session = stripe.checkout.Session.create(
+            mode="payment",
+            client_reference_id=order.order_number,
+            line_items=[
+                {
+                    "quantity": 1,
+                    "price_data": {
+                        "currency": PAYMENT_CURRENCY.lower(),
+                        "unit_amount": amount_paise,
+                        "product_data": {"name": f"SHOPY Order {order.order_number}"},
+                    },
+                }
+            ],
+            metadata={
+                "shopy_order_number": order.order_number,
+                "order_id": str(order.pk),
+            },
+            success_url=success_url,
+            cancel_url=cancel_url,
         )
-        raise PaymentGatewayError(
-            "The payment gateway could not start this payment. Please try again."
-        ) from exc
-
-    gateway_order_id = str((response or {}).get("id") or "").strip()
-    if not gateway_order_id:
-        logger.warning(
-            "Razorpay order creation returned no order id for %s.",
-            order.order_number,
-        )
-        raise PaymentGatewayError(
-            "The payment gateway returned an unusable response. Please try again."
-        )
-
-    raw_amount = (response or {}).get("amount")
-    response_currency = str((response or {}).get("currency") or "").upper()
-    try:
-        response_amount = int(raw_amount) if raw_amount is not None else None
-    except (TypeError, ValueError):
-        response_amount = None
-    if raw_amount is not None and response_amount != amount_paise:
-        logger.warning(
-            "Razorpay order amount mismatch for order %s.",
-            order.order_number,
-        )
-        raise PaymentGatewayError(
-            "The payment gateway returned an unusable response. Please try again."
-        )
-    if response_currency and response_currency != PAYMENT_CURRENCY:
-        logger.warning(
-            "Razorpay order currency mismatch for order %s.",
-            order.order_number,
-        )
-        raise PaymentGatewayError(
-            "The payment gateway returned an unusable response. Please try again."
-        )
-
-    return {
-        "id": gateway_order_id,
-        "amount": amount_paise,
-        "currency": PAYMENT_CURRENCY,
-    }
-
-
-def verify_payment_signature(gateway_order_id, gateway_payment_id, signature):
-    """Verify a checkout callback signature using the official SDK method."""
-    client = _client()
-    try:
-        client.utility.verify_payment_signature(
-            {
-                "razorpay_order_id": str(gateway_order_id),
-                "razorpay_payment_id": str(gateway_payment_id),
-                "razorpay_signature": str(signature),
-            }
-        )
-    except SignatureVerificationError as exc:
-        raise PaymentVerificationError(
-            "The payment signature could not be verified."
-        ) from exc
     except Exception as exc:
-        logger.warning(
-            "Razorpay payment signature verification failed (%s).",
-            type(exc).__name__,
-        )
-        raise PaymentVerificationError(
-            "The payment signature could not be verified."
-        ) from exc
-    return True
+        logger.warning("Stripe session creation failed for order %s (%s).", order.order_number, type(exc).__name__)
+        raise PaymentGatewayError("The payment gateway could not start this payment. Please try again.") from exc
+
+    session_id = str(getattr(session, "id", "") or (session.get("id") if isinstance(session, dict) else "") or "").strip()
+    session_url = str(getattr(session, "url", "") or (session.get("url") if isinstance(session, dict) else "") or "").strip()
+    if not session_id or not session_url:
+        raise PaymentGatewayError("The payment gateway returned an unusable response. Please try again.")
+    return {"id": session_id, "url": session_url, "amount": amount_paise, "currency": PAYMENT_CURRENCY}
 
 
-def fetch_payment(gateway_payment_id):
-    """Fetch a payment from Razorpay so capture state is trusted server-side."""
-    client = _client()
+def retrieve_checkout_session(session_id: str):
+    _configure()
     try:
-        return client.payment.fetch(str(gateway_payment_id))
+        return stripe.checkout.Session.retrieve(str(session_id), expand=["payment_intent"])
     except Exception as exc:
-        logger.warning(
-            "Razorpay payment lookup failed (%s).",
-            type(exc).__name__,
-        )
-        raise PaymentGatewayError(
-            "The payment could not be checked with the gateway. Please try again."
-        ) from exc
+        logger.warning("Stripe session lookup failed (%s).", type(exc).__name__)
+        raise PaymentGatewayError("The payment could not be checked with the gateway. Please try again.") from exc
 
 
-def verify_webhook_signature(raw_body, signature):
-    """Verify the raw webhook body against ``X-Razorpay-Signature``.
-
-    Verification happens before any payload parsing or database change. The
-    webhook secret is separate from the payment key secret.
-    """
-    secret = str(getattr(settings, "RAZORPAY_WEBHOOK_SECRET", "") or "").strip()
+def verify_webhook_signature(raw_body: bytes, signature: str):
+    secret = str(getattr(settings, "STRIPE_WEBHOOK_SECRET", "") or "").strip()
     if not secret:
-        raise PaymentConfigurationError(
-            "Webhook verification is not configured."
-        )
-    validate_test_mode()
+        raise PaymentConfigurationError("Webhook verification is not configured.")
     if not signature:
         raise PaymentVerificationError("The webhook signature is missing.")
-
-    client = razorpay.Client(
-        auth=(
-            str(getattr(settings, "RAZORPAY_KEY_ID", "") or ""),
-            str(getattr(settings, "RAZORPAY_KEY_SECRET", "") or ""),
-        )
-    )
     try:
-        client.utility.verify_webhook_signature(
-            raw_body,
-            str(signature),
-            secret,
-        )
-    except SignatureVerificationError as exc:
-        raise PaymentVerificationError(
-            "The webhook signature could not be verified."
-        ) from exc
+        return stripe.Webhook.construct_event(payload=raw_body, sig_header=signature, secret=secret)
     except Exception as exc:
-        logger.warning(
-            "Razorpay webhook signature verification failed (%s).",
-            type(exc).__name__,
-        )
-        raise PaymentVerificationError(
-            "The webhook signature could not be verified."
-        ) from exc
-    return True
+        logger.warning("Stripe webhook signature verification failed (%s).", type(exc).__name__)
+        raise PaymentVerificationError("The webhook signature could not be verified.") from exc
 
 
-def payment_matches_attempt(payment, attempt) -> tuple[bool, str]:
-    """Check a fetched payment against the stored attempt.
-
-    Returns ``(is_match, failure_code)``. Amount is compared in paise and the
-    gateway order ID and currency must match exactly.
-    """
-    expected_order_id = str(attempt.gateway_order_id)
-    if str((payment or {}).get("order_id") or "") != expected_order_id:
+def session_matches_attempt(session, attempt) -> tuple[bool, str]:
+    expected_session_id = str(attempt.gateway_order_id)
+    session_id = str(getattr(session, "id", "") or (session.get("id") if isinstance(session, dict) else "") or "")
+    if session_id != expected_session_id:
         return False, "gateway_order_mismatch"
 
-    currency = str((payment or {}).get("currency") or "").upper()
+    currency = str(getattr(session, "currency", "") or (session.get("currency") if isinstance(session, dict) else "") or "").upper()
     if currency != str(attempt.currency).upper():
         return False, "currency_mismatch"
 
     try:
         expected_paise = inr_to_paise(attempt.amount)
-        actual_paise = int((payment or {}).get("amount"))
+        actual_paise = int(getattr(session, "amount_total", None) if not isinstance(session, dict) else session.get("amount_total"))
     except (PaymentGatewayError, TypeError, ValueError):
         return False, "amount_mismatch"
     if actual_paise != expected_paise:
         return False, "amount_mismatch"
+
+    metadata = getattr(session, "metadata", None) if not isinstance(session, dict) else session.get("metadata")
+    order_number = ""
+    if metadata:
+        order_number = str((metadata.get("shopy_order_number") if isinstance(metadata, dict) else getattr(metadata, "shopy_order_number", "")) or "")
+    if order_number and order_number != attempt.order.order_number:
+        return False, "order_mismatch"
     return True, ""
 
 
-def payment_status(payment) -> str:
-    """Return the lower-case gateway payment status."""
-    return str((payment or {}).get("status") or "").strip().lower()
+def session_payment_id(session) -> str:
+    payment_intent = getattr(session, "payment_intent", None) if not isinstance(session, dict) else session.get("payment_intent")
+    if isinstance(payment_intent, str):
+        return payment_intent
+    if isinstance(payment_intent, dict):
+        return str(payment_intent.get("id") or "")
+    return str(getattr(payment_intent, "id", "") or "")
+
+
+def session_is_paid(session) -> bool:
+    payment_status = str(getattr(session, "payment_status", "") or (session.get("payment_status") if isinstance(session, dict) else "") or "").lower()
+    status = str(getattr(session, "status", "") or (session.get("status") if isinstance(session, dict) else "") or "").lower()
+    return payment_status == "paid" and status in {"complete", "paid"}

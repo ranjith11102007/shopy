@@ -46,7 +46,8 @@ class Order(models.Model):
         CANCELLED = "payment_cancelled", "Payment cancelled"
 
     class PaymentMethod(models.TextChoices):
-        RAZORPAY = "razorpay", "Razorpay (online)"
+        STRIPE = "stripe", "Stripe (Test Mode)"
+        RAZORPAY = "razorpay", "Razorpay (legacy)"
         COD = "cod", "Cash on delivery"
 
     order_number = models.CharField(max_length=24, unique=True, editable=False)
@@ -90,7 +91,7 @@ class Order(models.Model):
     payment_method = models.CharField(
         max_length=20,
         choices=PaymentMethod.choices,
-        default=PaymentMethod.RAZORPAY,
+        default=PaymentMethod.STRIPE,
     )
 
     # Server-side idempotency key. The browser never supplies prices or totals;
@@ -177,7 +178,8 @@ class PaymentAttempt(models.Model):
     """
 
     class Provider(models.TextChoices):
-        RAZORPAY = "razorpay", "Razorpay"
+        STRIPE = "stripe", "Stripe"
+        RAZORPAY = "razorpay", "Razorpay (legacy)"
 
     class Status(models.TextChoices):
         CREATED = "created", "Created"
@@ -194,7 +196,7 @@ class PaymentAttempt(models.Model):
     provider = models.CharField(
         max_length=20,
         choices=Provider.choices,
-        default=Provider.RAZORPAY,
+        default=Provider.STRIPE,
     )
     gateway_order_id = models.CharField(
         max_length=64,

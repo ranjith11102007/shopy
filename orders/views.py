@@ -1,4 +1,4 @@
-"""Views for SHOPY checkout, order confirmation and order history."""
+﻿"""Views for SHOPY checkout, order confirmation and order history."""
 
 import hashlib
 import json
@@ -349,8 +349,7 @@ def _json_error(message, status):
     return JsonResponse({"error": message}, status=status)
 
 
-def _record_authorized_attempt(attempt, gateway_payment_id):
-    """Record an authenticated but not-yet-captured payment."""
+def _mark_attempt_captured(attempt, gateway_payment_id=""):
     with transaction.atomic():
         locked = (
             PaymentAttempt.objects.select_for_update()
@@ -362,24 +361,24 @@ def _record_authorized_attempt(attempt, gateway_payment_id):
             or locked.order.payment_status == Order.PaymentStatus.SUCCESSFUL
         ):
             return locked
-        locked.status = PaymentAttempt.Status.AUTHORIZED
-        locked.gateway_payment_id = str(gateway_payment_id)
-        locked.signature_verified = True
-        locked.verified_at = timezone.now()
+        locked.mark_captured(gateway_payment_id or locked.gateway_order_id)
         locked.save(
             update_fields=[
-                "status",
                 "gateway_payment_id",
+                "status",
                 "signature_verified",
+                "failure_code",
+                "failure_description",
                 "verified_at",
                 "updated_at",
             ]
         )
-    return locked
+        locked.order.payment_status = Order.PaymentStatus.SUCCESSFUL
+        locked.order.save(update_fields=["payment_status", "updated_at"])
+        return locked
 
 
-def _record_failed_attempt(attempt, failure_code, failure_description, *, mark_order):
-    """Record a safe failure without ever downgrading a verified capture."""
+def _mark_attempt_failed(attempt, failure_code, failure_description, *, mark_order):
     with transaction.atomic():
         locked = (
             PaymentAttempt.objects.select_for_update()
@@ -407,18 +406,15 @@ def _record_failed_attempt(attempt, failure_code, failure_description, *, mark_o
         if mark_order:
             locked.order.payment_status = Order.PaymentStatus.FAILED
             locked.order.save(update_fields=["payment_status", "updated_at"])
-    return locked
+        return locked
 
 
 def _payment_config(order):
-    """Build the browser-safe configuration for the payment page."""
     return {
         "initiateUrl": reverse(
             "orders:payment_initiate",
             kwargs={"order_number": order.order_number},
         ),
-        "callbackUrl": reverse("orders:payment_callback"),
-        "cancelUrl": reverse("orders:payment_cancel"),
         "confirmationUrl": order.get_confirmation_url(),
         "orderUrl": order.get_absolute_url(),
         "orderNumber": order.order_number,
@@ -430,7 +426,7 @@ def _payment_config(order):
 @login_required
 @require_GET
 def payment_page(request, order_number):
-    """Show the TEST MODE checkout page for one owned, unpaid order."""
+    """Show the Stripe Test Mode checkout page for one owned, unpaid order."""
     order = get_object_or_404(
         Order.objects.prefetch_related("items"),
         order_number=order_number,
@@ -438,27 +434,17 @@ def payment_page(request, order_number):
     )
     if order.payment_status == Order.PaymentStatus.SUCCESSFUL:
         messages.info(request, "This order has already been paid.")
-        return redirect(
-            "orders:confirmation",
-            order_number=order.order_number,
-        )
+        return redirect("orders:confirmation", order_number=order.order_number)
     if order.status == Order.Status.CANCELLED:
         messages.error(request, "This order was cancelled and cannot be paid.")
-        return redirect(
-            "orders:order_detail",
-            order_number=order.order_number,
-        )
+        return redirect("orders:order_detail", order_number=order.order_number)
     if order.is_cod:
         messages.info(request, "This order uses cash on delivery. No online payment is required.")
-        return redirect(
-            "orders:order_detail",
-            order_number=order.order_number,
-        )
+        return redirect("orders:order_detail", order_number=order.order_number)
 
     try:
         gateway_ready = gateway.gateway_configured()
     except gateway.PaymentConfigurationError:
-        logger.error("Razorpay configuration rejected: Test Mode only.")
         gateway_ready = False
 
     return render(
@@ -475,36 +461,37 @@ def payment_page(request, order_number):
 @login_required
 @require_POST
 def payment_initiate(request, order_number):
-    """Create a server-side gateway order for an owned, payable order.
-
-    The browser never supplies the amount: it is always recalculated from the
-    stored order total. The response contains only the public key ID, gateway
-    order ID, currency and paise amount.
-    """
-    order = get_object_or_404(
-        Order,
-        order_number=order_number,
-        user=request.user,
-    )
+    """Create a server-side Stripe Checkout Session for an owned, payable order."""
+    order = get_object_or_404(Order, order_number=order_number, user=request.user)
     if order.payment_status == Order.PaymentStatus.SUCCESSFUL:
         return _json_error("This order has already been paid.", 409)
     if order.status == Order.Status.CANCELLED:
         return _json_error("This order was cancelled and cannot be paid.", 409)
+    if order.is_cod:
+        return _json_error("This order uses cash on delivery.", 409)
+
+    success_url = request.build_absolute_uri(
+        reverse("orders:payment_success", kwargs={"order_number": order.order_number})
+    ) + "?session_id={CHECKOUT_SESSION_ID}"
+    cancel_url = request.build_absolute_uri(
+        reverse("orders:payment_cancel", kwargs={"order_number": order.order_number})
+    ) + "?session_id={CHECKOUT_SESSION_ID}"
 
     try:
-        result = gateway.create_gateway_order(order)
+        result = gateway.create_checkout_session(
+            order,
+            success_url=success_url,
+            cancel_url=cancel_url,
+        )
     except gateway.PaymentConfigurationError:
         return _json_error("Online payment is not configured right now.", 503)
     except gateway.PaymentGatewayError:
-        return _json_error(
-            "The payment could not be started right now. Please try again.",
-            502,
-        )
+        return _json_error("The payment could not be started right now. Please try again.", 502)
 
     try:
         attempt = PaymentAttempt.objects.create(
             order=order,
-            provider=PaymentAttempt.Provider.RAZORPAY,
+            provider=PaymentAttempt.Provider.STRIPE,
             gateway_order_id=result["id"],
             amount=order.total_amount,
             currency=result["currency"],
@@ -512,463 +499,189 @@ def payment_initiate(request, order_number):
             is_test_mode=gateway.test_mode_enabled(),
         )
     except IntegrityError:
-        logger.warning(
-            "Duplicate gateway order id returned for order %s.",
-            order.order_number,
-        )
-        return _json_error(
-            "The payment could not be started right now. Please try again.",
-            502,
-        )
+        logger.warning("Duplicate gateway session id returned for order %s.", order.order_number)
+        return _json_error("The payment could not be started right now. Please try again.", 502)
 
-    return JsonResponse(
-        {
-            "key_id": settings.RAZORPAY_KEY_ID,
-            "gateway_order_id": attempt.gateway_order_id,
-            "currency": attempt.currency,
-            "amount": result["amount"],
-        }
-    )
+    return JsonResponse({"checkout_url": result["url"], "session_id": attempt.gateway_order_id})
 
 
 @login_required
-@require_POST
-def payment_cancel(request):
-    """Record an owner's checkout cancellation without touching paid orders.
-
-    Razorpay Checkout reports dismissal only to the browser, so the page tells
-    the server. Only an unpaid, still-created attempt can be cancelled, and a
-    later verified capture may always upgrade the attempt safely.
-    """
-    gateway_order_id = request.POST.get("gateway_order_id", "").strip()
-    if not gateway_order_id:
-        return _json_error("The payment attempt is missing.", 400)
+@require_GET
+def payment_success(request, order_number):
+    """Verify a Stripe Checkout Session on return and mark order paid if captured."""
+    order = get_object_or_404(Order, order_number=order_number, user=request.user)
+    session_id = (request.GET.get("session_id") or "").strip()
+    if not session_id:
+        messages.warning(request, "Payment session is missing. Please check your order status.")
+        return redirect("orders:order_detail", order_number=order.order_number)
 
     attempt = (
         PaymentAttempt.objects.select_related("order")
-        .filter(
-            gateway_order_id=gateway_order_id,
-            order__user=request.user,
-        )
+        .filter(gateway_order_id=session_id, order__user=request.user)
         .first()
     )
     if attempt is None:
-        return _json_error("The payment attempt was not found.", 404)
-
-    with transaction.atomic():
-        locked = (
-            PaymentAttempt.objects.select_for_update()
-            .select_related("order")
-            .get(pk=attempt.pk)
-        )
-        if (
-            locked.status == PaymentAttempt.Status.CAPTURED
-            or locked.order.payment_status == Order.PaymentStatus.SUCCESSFUL
-        ):
-            return JsonResponse(
-                {
-                    "status": "already_processed",
-                    "redirect_url": locked.order.get_confirmation_url(),
-                }
-            )
-        if locked.status == PaymentAttempt.Status.CREATED:
-            locked.status = PaymentAttempt.Status.CANCELLED
-            locked.save(update_fields=["status", "updated_at"])
-            locked.order.payment_status = Order.PaymentStatus.CANCELLED
-            locked.order.save(update_fields=["payment_status", "updated_at"])
-
-    return JsonResponse({"status": "cancelled"})
-
-
-@login_required
-@require_POST
-def payment_callback(request):
-    """Verify the checkout callback before marking an order paid.
-
-    The signature is checked with the official SDK method, then the payment is
-    fetched from Razorpay so the captured state, order, amount and currency are
-    trusted server-side. Browser-reported success alone is never enough.
-    """
-    gateway_order_id = request.POST.get("razorpay_order_id", "").strip()
-    gateway_payment_id = request.POST.get("razorpay_payment_id", "").strip()
-    signature = request.POST.get("razorpay_signature", "").strip()
-
-    if not (gateway_order_id and gateway_payment_id and signature):
-        return _json_error("The payment callback is incomplete.", 400)
-
-    try:
-        gateway.verify_payment_signature(
-            gateway_order_id,
-            gateway_payment_id,
-            signature,
-        )
-    except gateway.PaymentConfigurationError:
-        return _json_error("Online payment is not configured right now.", 503)
-    except gateway.PaymentVerificationError:
-        logger.warning("Rejected a payment callback with an invalid signature.")
-        return _json_error("The payment could not be verified.", 400)
-
-    attempt = (
-        PaymentAttempt.objects.select_related("order")
-        .filter(
-            gateway_order_id=gateway_order_id,
-            order__user=request.user,
-        )
-        .first()
-    )
-    if attempt is None:
-        return _json_error("The payment attempt was not found.", 400)
+        messages.error(request, "The payment attempt was not found for this order.")
+        return redirect("orders:order_detail", order_number=order.order_number)
 
     if (
         attempt.status == PaymentAttempt.Status.CAPTURED
         or attempt.order.payment_status == Order.PaymentStatus.SUCCESSFUL
     ):
-        return JsonResponse(
-            {
-                "status": "already_processed",
-                "redirect_url": attempt.order.get_confirmation_url(),
-            }
-        )
+        messages.success(request, "Payment received and verified.")
+        return redirect("orders:confirmation", order_number=order.order_number)
 
     try:
-        payment = gateway.fetch_payment(gateway_payment_id)
-    except gateway.PaymentConfigurationError:
-        return _json_error("Online payment is not configured right now.", 503)
-    except gateway.PaymentGatewayError:
-        return _json_error(
-            "The payment could not be checked right now. Please try again.",
-            502,
-        )
+        session = gateway.retrieve_checkout_session(session_id)
+    except (gateway.PaymentConfigurationError, gateway.PaymentGatewayError):
+        messages.warning(request, "We could not verify the payment yet. Please refresh in a moment.")
+        return redirect("orders:order_detail", order_number=order.order_number)
 
-    state = gateway.payment_status(payment)
-    if state == "failed":
-        order = _record_failed_attempt(
-            attempt,
-            (payment or {}).get("error_code") or "payment_failed",
-            (payment or {}).get("error_description") or "",
-            mark_order=True,
-        ).order
-        return JsonResponse(
-            {
-                "status": "failed",
-                "redirect_url": order.get_absolute_url(),
-            },
-            status=409,
-        )
-    if state != "captured":
-        order = _record_authorized_attempt(
-            attempt,
-            gateway_payment_id,
-        ).order
-        return JsonResponse(
-            {
-                "status": "not_captured",
-                "redirect_url": order.get_absolute_url(),
-            },
-            status=409,
-        )
-
-    matched, failure_code = gateway.payment_matches_attempt(payment, attempt)
+    matched, failure_code = gateway.session_matches_attempt(session, attempt)
     if not matched:
-        _record_failed_attempt(
-            attempt,
-            failure_code,
-            "The gateway payment did not match the stored order.",
-            mark_order=False,
+        _mark_attempt_failed(attempt, failure_code, "The gateway payment did not match the stored order.", mark_order=False)
+        messages.error(request, "The payment details did not match this order.")
+        return redirect("orders:order_detail", order_number=order.order_number)
+
+    if gateway.session_is_paid(session):
+        _mark_attempt_captured(attempt, gateway.session_payment_id(session))
+        messages.success(request, "Payment received and verified.")
+        return redirect("orders:confirmation", order_number=order.order_number)
+
+    messages.warning(request, "Payment is not completed yet. If you paid, it will update shortly.")
+    return redirect("orders:order_detail", order_number=order.order_number)
+
+
+@login_required
+@require_GET
+def payment_cancel(request, order_number):
+    """Handle user-cancelled Stripe Checkout return."""
+    order = get_object_or_404(Order, order_number=order_number, user=request.user)
+    session_id = (request.GET.get("session_id") or "").strip()
+    if session_id:
+        attempt = (
+            PaymentAttempt.objects.select_related("order")
+            .filter(gateway_order_id=session_id, order__user=request.user)
+            .first()
         )
-        return _json_error(
-            "The payment details did not match this order.",
-            400,
-        )
-
-    with transaction.atomic():
-        locked = (
-            PaymentAttempt.objects.select_for_update()
-            .select_related("order")
-            .get(pk=attempt.pk)
-        )
-        if (
-            locked.status == PaymentAttempt.Status.CAPTURED
-            or locked.order.payment_status == Order.PaymentStatus.SUCCESSFUL
-        ):
-            return JsonResponse(
-                {
-                    "status": "already_processed",
-                    "redirect_url": locked.order.get_confirmation_url(),
-                }
-            )
-
-        locked.mark_captured(gateway_payment_id)
-        locked.signature_verified = True
-        locked.save(
-            update_fields=[
-                "gateway_payment_id",
-                "status",
-                "signature_verified",
-                "failure_code",
-                "failure_description",
-                "verified_at",
-                "updated_at",
-            ]
-        )
-        locked.order.payment_status = Order.PaymentStatus.SUCCESSFUL
-        locked.order.save(update_fields=["payment_status", "updated_at"])
-
-    messages.success(request, "Payment received and verified.")
-    return JsonResponse(
-        {
-            "status": "captured",
-            "redirect_url": locked.order.get_confirmation_url(),
-        }
-    )
-
-
-def _webhook_event_id(request, raw_body):
-    """Return a stable deduplication key for a webhook delivery."""
-    header = (request.headers.get("X-Razorpay-Event-Id") or "").strip()
-    if header:
-        return header[:128]
-    return hashlib.sha256(raw_body).hexdigest()
-
-
-def _webhook_entity(payload):
-    """Return the payment entity from a Razorpay webhook payload."""
-    data = payload.get("payload") or {}
-    payment = data.get("payment") or {}
-    return payment.get("entity") or {}
-
-
-def _handle_captured_webhook(
-    event_id,
-    event_type,
-    gateway_order_id,
-    gateway_payment_id,
-    entity,
-):
-    """Apply a signature-verified captured-payment event idempotently."""
-    try:
-        with transaction.atomic():
-            event, created = PaymentWebhookEvent.objects.get_or_create(
-                event_id=event_id,
-                defaults={
-                    "event_type": event_type,
-                    "gateway_order_id": gateway_order_id,
-                    "gateway_payment_id": gateway_payment_id,
-                },
-            )
-            if not created:
-                return JsonResponse({"status": "duplicate"})
-
-            attempt = (
-                PaymentAttempt.objects.select_for_update()
-                .select_related("order")
-                .filter(gateway_order_id=gateway_order_id)
-                .first()
-            )
-            if attempt is None:
-                event.processed = True
-                event.note = "unknown_order"
-                event.save(update_fields=["processed", "note"])
-                return JsonResponse(
-                    {"status": "ignored", "reason": "unknown_order"}
-                )
-
-            if (
-                attempt.status == PaymentAttempt.Status.CAPTURED
-                or attempt.order.payment_status
-                == Order.PaymentStatus.SUCCESSFUL
-            ):
-                event.processed = True
-                event.note = "already_captured"
-                event.save(update_fields=["processed", "note"])
-                return JsonResponse(
-                    {"status": "ignored", "reason": "already_captured"}
-                )
-
-            if str(entity.get("status") or "").strip().lower() != "captured":
-                event.processed = True
-                event.note = "not_captured"
-                event.save(update_fields=["processed", "note"])
-                return JsonResponse(
-                    {"status": "ignored", "reason": "not_captured"}
-                )
-
-            try:
-                expected_paise = gateway.inr_to_paise(attempt.amount)
-                actual_paise = int(entity.get("amount"))
-            except (gateway.PaymentGatewayError, TypeError, ValueError):
-                actual_paise = None
-                expected_paise = None
-
-            if (
-                actual_paise is None
-                or actual_paise != expected_paise
-                or str(entity.get("currency") or "").upper()
-                != attempt.currency.upper()
-                or str(entity.get("order_id") or "") != attempt.gateway_order_id
-            ):
-                event.processed = True
-                event.note = "amount_or_order_mismatch"
-                event.save(update_fields=["processed", "note"])
-                return JsonResponse(
-                    {"status": "rejected", "reason": "mismatch"},
-                    status=400,
-                )
-
-            attempt.mark_captured(gateway_payment_id)
-            attempt.signature_verified = True
-            attempt.save(
-                update_fields=[
-                    "gateway_payment_id",
-                    "status",
-                    "signature_verified",
-                    "failure_code",
-                    "failure_description",
-                    "verified_at",
-                    "updated_at",
-                ]
-            )
-            attempt.order.payment_status = Order.PaymentStatus.SUCCESSFUL
-            attempt.order.save(update_fields=["payment_status", "updated_at"])
-
-            event.processed = True
-            event.note = "captured"
-            event.save(update_fields=["processed", "note"])
-            return JsonResponse({"status": "captured"})
-    except IntegrityError:
-        return JsonResponse({"status": "duplicate"})
-
-
-def _handle_failed_webhook(
-    event_id,
-    event_type,
-    gateway_order_id,
-    gateway_payment_id,
-    entity,
-):
-    """Apply a signature-verified failed-payment event without downgrading."""
-    try:
-        with transaction.atomic():
-            event, created = PaymentWebhookEvent.objects.get_or_create(
-                event_id=event_id,
-                defaults={
-                    "event_type": event_type,
-                    "gateway_order_id": gateway_order_id,
-                    "gateway_payment_id": gateway_payment_id,
-                },
-            )
-            if not created:
-                return JsonResponse({"status": "duplicate"})
-
-            attempt = (
-                PaymentAttempt.objects.select_for_update()
-                .select_related("order")
-                .filter(gateway_order_id=gateway_order_id)
-                .first()
-            )
-            if attempt is None:
-                event.processed = True
-                event.note = "unknown_order"
-                event.save(update_fields=["processed", "note"])
-                return JsonResponse(
-                    {"status": "ignored", "reason": "unknown_order"}
-                )
-
-            if (
-                attempt.status == PaymentAttempt.Status.CAPTURED
-                or attempt.order.payment_status
-                == Order.PaymentStatus.SUCCESSFUL
-            ):
-                event.processed = True
-                event.note = "ignored_after_capture"
-                event.save(update_fields=["processed", "note"])
-                return JsonResponse(
-                    {"status": "ignored", "reason": "already_captured"}
-                )
-
-            attempt.status = PaymentAttempt.Status.FAILED
-            attempt.signature_verified = True
-            attempt.failure_code = str(
-                entity.get("error_code") or "payment_failed"
-            )[:80]
-            attempt.failure_description = str(
-                entity.get("error_description") or ""
-            )[:2000]
-            attempt.save(
-                update_fields=[
-                    "status",
-                    "signature_verified",
-                    "failure_code",
-                    "failure_description",
-                    "updated_at",
-                ]
-            )
-            attempt.order.payment_status = Order.PaymentStatus.FAILED
-            attempt.order.save(update_fields=["payment_status", "updated_at"])
-
-            event.processed = True
-            event.note = "failed"
-            event.save(update_fields=["processed", "note"])
-            return JsonResponse({"status": "failed"})
-    except IntegrityError:
-        return JsonResponse({"status": "duplicate"})
+        if attempt and attempt.status == PaymentAttempt.Status.CREATED and not attempt.order.is_paid:
+            with transaction.atomic():
+                locked = PaymentAttempt.objects.select_for_update().select_related("order").get(pk=attempt.pk)
+                if locked.status == PaymentAttempt.Status.CREATED and locked.order.payment_status != Order.PaymentStatus.SUCCESSFUL:
+                    locked.status = PaymentAttempt.Status.CANCELLED
+                    locked.save(update_fields=["status", "updated_at"])
+                    locked.order.payment_status = Order.PaymentStatus.CANCELLED
+                    locked.order.save(update_fields=["payment_status", "updated_at"])
+    messages.info(request, "Payment was cancelled. You can try again when ready.")
+    return redirect("orders:order_detail", order_number=order.order_number)
 
 
 @csrf_exempt
 @require_POST
 def payment_webhook(request):
-    """Receive Razorpay webhooks after strict raw-body signature checks.
-
-    No payload field is parsed and no database change is made before the
-    signature is verified. Callback and webhook verification stay separate:
-    this endpoint uses the webhook secret, never the payment key secret.
-    """
+    """Receive Stripe webhooks after strict signature verification."""
     raw_body = request.body
-    signature = request.headers.get("X-Razorpay-Signature", "").strip()
+    signature = request.headers.get("Stripe-Signature", "").strip()
     if not signature:
         return _json_error("The webhook signature is missing.", 400)
 
     try:
-        body_text = raw_body.decode("utf-8")
-    except UnicodeDecodeError:
-        return _json_error("The webhook payload is invalid.", 400)
-
-    try:
-        gateway.verify_webhook_signature(body_text, signature)
+        event = gateway.verify_webhook_signature(raw_body, signature)
     except gateway.PaymentConfigurationError:
         return _json_error("Webhook verification is not configured.", 503)
     except gateway.PaymentVerificationError:
-        logger.warning("Rejected a Razorpay webhook with an invalid signature.")
+        logger.warning("Rejected a Stripe webhook with an invalid signature.")
         return _json_error("The webhook signature is invalid.", 400)
 
+    event_type = str(event.get("type") or "").strip() if isinstance(event, dict) else str(getattr(event, "type", "") or "")
+    event_id = str(event.get("id") or "").strip() if isinstance(event, dict) else str(getattr(event, "id", "") or "")
+    if not event_id:
+        event_id = hashlib.sha256(raw_body).hexdigest()
+
+    data_object = {}
+    if isinstance(event, dict):
+        data_object = ((event.get("data") or {}).get("object") or {})
+    else:
+        data = getattr(event, "data", None)
+        data_object = getattr(data, "object", None) or {}
+
+    session_id = str((data_object.get("id") if isinstance(data_object, dict) else getattr(data_object, "id", "")) or "")
+    payment_id = ""
+    if isinstance(data_object, dict):
+        payment_id = str(data_object.get("payment_intent") or "")
+    else:
+        payment_id = str(getattr(data_object, "payment_intent", "") or "")
+
     try:
-        payload = json.loads(body_text)
-    except (TypeError, ValueError):
-        return _json_error("The webhook payload is invalid.", 400)
-    if not isinstance(payload, dict):
-        return _json_error("The webhook payload is invalid.", 400)
+        with transaction.atomic():
+            evt, created = PaymentWebhookEvent.objects.get_or_create(
+                event_id=event_id,
+                defaults={
+                    "event_type": event_type,
+                    "gateway_order_id": session_id,
+                    "gateway_payment_id": payment_id,
+                },
+            )
+            if not created:
+                return JsonResponse({"status": "duplicate"})
 
-    event_type = str(payload.get("event") or "").strip()
-    entity = _webhook_entity(payload)
-    gateway_order_id = str(entity.get("order_id") or "").strip()
-    gateway_payment_id = str(entity.get("id") or "").strip()
-    event_id = _webhook_event_id(request, raw_body)
+            if event_type not in {"checkout.session.completed", "checkout.session.async_payment_failed", "checkout.session.expired"}:
+                evt.processed = True
+                evt.note = "ignored_event"
+                evt.save(update_fields=["processed", "note"])
+                return JsonResponse({"status": "ignored"})
 
-    if event_type == "payment.captured":
-        return _handle_captured_webhook(
-            event_id,
-            event_type,
-            gateway_order_id,
-            gateway_payment_id,
-            entity,
-        )
-    if event_type == "payment.failed":
-        return _handle_failed_webhook(
-            event_id,
-            event_type,
-            gateway_order_id,
-            gateway_payment_id,
-            entity,
-        )
+            attempt = (
+                PaymentAttempt.objects.select_for_update()
+                .select_related("order")
+                .filter(gateway_order_id=session_id)
+                .first()
+            )
+            if attempt is None:
+                evt.processed = True
+                evt.note = "unknown_order"
+                evt.save(update_fields=["processed", "note"])
+                return JsonResponse({"status": "ignored", "reason": "unknown_order"})
 
-    return JsonResponse({"status": "ignored", "reason": "unsupported_event"})
+            if attempt.status == PaymentAttempt.Status.CAPTURED or attempt.order.payment_status == Order.PaymentStatus.SUCCESSFUL:
+                evt.processed = True
+                evt.note = "already_captured"
+                evt.save(update_fields=["processed", "note"])
+                return JsonResponse({"status": "ignored", "reason": "already_captured"})
+
+            if event_type == "checkout.session.completed":
+                matched, failure_code = gateway.session_matches_attempt(data_object, attempt)
+                paid = gateway.session_is_paid(data_object)
+                if matched and paid:
+                    attempt.mark_captured(payment_id or session_id)
+                    attempt.save(update_fields=["gateway_payment_id", "status", "signature_verified", "failure_code", "failure_description", "verified_at", "updated_at"])
+                    attempt.order.payment_status = Order.PaymentStatus.SUCCESSFUL
+                    attempt.order.save(update_fields=["payment_status", "updated_at"])
+                    evt.processed = True
+                    evt.note = "captured"
+                    evt.save(update_fields=["processed", "note"])
+                    return JsonResponse({"status": "captured"})
+                attempt.status = PaymentAttempt.Status.FAILED
+                attempt.failure_code = failure_code or "not_paid"
+                attempt.signature_verified = True
+                attempt.save(update_fields=["status", "failure_code", "signature_verified", "updated_at"])
+                attempt.order.payment_status = Order.PaymentStatus.FAILED
+                attempt.order.save(update_fields=["payment_status", "updated_at"])
+                evt.processed = True
+                evt.note = "failed"
+                evt.save(update_fields=["processed", "note"])
+                return JsonResponse({"status": "failed"})
+
+            # expired / async_payment_failed
+            attempt.status = PaymentAttempt.Status.FAILED
+            attempt.failure_code = event_type[:80]
+            attempt.signature_verified = True
+            attempt.save(update_fields=["status", "failure_code", "signature_verified", "updated_at"])
+            attempt.order.payment_status = Order.PaymentStatus.FAILED
+            attempt.order.save(update_fields=["payment_status", "updated_at"])
+            evt.processed = True
+            evt.note = "failed"
+            evt.save(update_fields=["processed", "note"])
+            return JsonResponse({"status": "failed"})
+    except IntegrityError:
+        return JsonResponse({"status": "duplicate"})

@@ -11,7 +11,7 @@ POSTAL_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 \-]{1,10}[A-Za-z0-9]$")
 
 
 PAYMENT_METHOD_CHOICES = [
-    ("razorpay", "Pay online (Razorpay - Test Mode)"),
+    ("stripe", "Pay online (Stripe - Test Mode)"),
     ("cod", "Cash on delivery"),
 ]
 
@@ -126,7 +126,7 @@ class CheckoutForm(forms.Form):
     payment_method = forms.ChoiceField(
         label="Payment method",
         choices=PAYMENT_METHOD_CHOICES,
-        initial="razorpay",
+        initial="stripe",
         required=False,
         widget=forms.RadioSelect(
             attrs={"class": "form-radio"}
@@ -134,7 +134,7 @@ class CheckoutForm(forms.Form):
     )
 
     def clean_payment_method(self):
-        value = (self.cleaned_data.get("payment_method") or "razorpay").strip()
+        value = (self.cleaned_data.get("payment_method") or "stripe").strip()
         valid = {choice for choice, _ in PAYMENT_METHOD_CHOICES}
         if value not in valid:
             raise forms.ValidationError("Select a valid payment method.")
