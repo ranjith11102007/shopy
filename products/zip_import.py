@@ -1,0 +1,660 @@
+"""Safe, dynamic ZIP-based category/product/image importer for SHOPY.
+
+The importer is deliberately generic: category names, product names and image
+filenames all come from the uploaded ZIP. Nothing is hardcoded.
+
+Products are matched using the existing unique ``slug`` field. A blank slug is
+resolved by an unambiguous existing product name; ambiguous matches are
+reported instead of silently overwriting a product.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import ipaddress
+import re
+import socket
+import stat
+import zipfile
+from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
+from pathlib import PurePosixPath
+from urllib.error import HTTPError, URLError
+from urllib.parse import urljoin, urlparse
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+from uuid import uuid4
+
+from django.core.exceptions import ValidationError
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
+from django.db import transaction
+from django.utils.text import slugify
+from PIL import Image
+
+from .models import Category, Product
+from .validators import (
+    ALLOWED_IMAGE_EXTENSIONS,
+    MAX_PRODUCT_IMAGE_SIZE,
+    validate_product_image,
+)
+
+MAX_ZIP_UPLOAD_BYTES = 25 * 1024 * 1024
+MAX_ZIP_ENTRIES = 250
+MAX_ZIP_TOTAL_UNCOMPRESSED = 100 * 1024 * 1024
+MAX_ZIP_ENTRY_UNCOMPRESSED = 10 * 1024 * 1024
+MAX_ZIP_COMPRESSION_RATIO = 200
+MAX_CSV_BYTES = 5 * 1024 * 1024
+MAX_IMAGE_PATH_LENGTH = 500
+HTTPS_TIMEOUT_SECONDS = 15
+MAX_HTTPS_REDIRECTS = 3
+
+REDIRECT_CODES = {301, 302, 303, 307, 308}
+PIL_FORMAT_TO_EXT = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}
+CATEGORY_HEADERS = ("name", "slug")
+PRODUCT_HEADERS = (
+    "name",
+    "price",
+    "description",
+    "stock_quantity",
+    "category",
+    "slug",
+    "image_url",
+)
+
+
+class ZipImportError(Exception):
+    """Raised for a whole-ZIP problem (bad file, invalid structure, etc.)."""
+
+
+class ZipImportRowError(Exception):
+    """Raised for a single-row problem; that row is skipped safely."""
+
+
+@dataclass
+class ParsedZip:
+    """Validated, in-memory representation of an uploaded ZIP."""
+
+    categories: list[dict] = field(default_factory=list)
+    products: list[dict] = field(default_factory=list)
+    images: dict[str, bytes] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+
+
+class _NoRedirectHandler(HTTPRedirectHandler):
+    """Let the importer validate each redirect target manually."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401
+        return None
+
+
+def parse_zip_file(path) -> ParsedZip:
+    """Read and validate a ZIP file without extracting it to the filesystem."""
+    if not zipfile.is_zipfile(path):
+        raise ZipImportError("The uploaded file is not a valid ZIP archive.")
+
+    parsed = ParsedZip()
+    raw: dict[str, bytes] = {}
+    total_uncompressed = 0
+
+    try:
+        with zipfile.ZipFile(path) as archive:
+            infos = archive.infolist()
+            if len(infos) > MAX_ZIP_ENTRIES:
+                raise ZipImportError(
+                    f"The ZIP contains too many entries (max {MAX_ZIP_ENTRIES})."
+                )
+
+            for info in infos:
+                _validate_zip_member(info)
+                if info.file_size > MAX_ZIP_ENTRY_UNCOMPRESSED:
+                    raise ZipImportError(
+                        f" '{info.filename}' is larger than the per-file limit."
+                    )
+                total_uncompressed += info.file_size
+                if total_uncompressed > MAX_ZIP_TOTAL_UNCOMPRESSED:
+                    raise ZipImportError("The ZIP is too large when uncompressed.")
+
+                data = archive.read(info)
+                if len(data) > MAX_ZIP_ENTRY_UNCOMPRESSED:
+                    raise ZipImportError(
+                        f" '{info.filename}' is larger than the per-file limit."
+                    )
+
+                name = _normalize_zip_name(info.filename)
+                if name in raw:
+                    raise ZipImportError(f"The ZIP contains duplicate entries: {name}.")
+                raw[name] = data
+    except (OSError, zipfile.BadZipFile, RuntimeError) as exc:
+        raise ZipImportError(f"Could not read the ZIP file: {exc}") from exc
+
+    categories_data = raw.pop("categories.csv", None)
+    products_data = raw.pop("products.csv", None)
+    if products_data is None:
+        raise ZipImportError("products.csv is required in the ZIP.")
+
+    if categories_data is not None:
+        parsed.categories = _normalize_category_rows(
+            _parse_csv(categories_data, "categories.csv", CATEGORY_HEADERS, parsed)
+        )
+
+    parsed.products = _normalize_product_rows(
+        _parse_csv(products_data, "products.csv", PRODUCT_HEADERS, parsed)
+    )
+
+    for name, data in raw.items():
+        suffix = PurePosixPath(name).suffix.lower()
+        if suffix not in ALLOWED_IMAGE_EXTENSIONS:
+            parsed.warnings.append(f"{name}: skipped (not a JPG, JPEG, PNG or WebP file).")
+            continue
+        try:
+            validate_product_image(ContentFile(data, name=name))
+        except ValidationError as exc:
+            parsed.errors.append(f"{name}: {'; '.join(exc.messages)}")
+            continue
+        parsed.images[name] = data
+
+    if not parsed.images:
+        parsed.warnings.append("No local image files were found in the ZIP.")
+
+    return parsed
+
+
+def build_preview(parsed: ParsedZip) -> dict:
+    """Return a JSON-serializable preview of a validated ZIP."""
+    return {
+        "categories": [
+            {"name": row["name"], "slug": row["slug"] or "(generated)"}
+            for row in parsed.categories
+        ],
+        "products": [
+            {
+                "name": row["name"],
+                "category": row["category"],
+                "slug": row["slug"] or "(generated)",
+                "image_url": row["image_url"] or "(none)",
+            }
+            for row in parsed.products
+        ],
+        "category_count": len(parsed.categories),
+        "product_count": len(parsed.products),
+        "image_count": len(parsed.images),
+        "warnings": parsed.warnings,
+        "errors": parsed.errors,
+        "can_import": not parsed.errors,
+    }
+
+
+def execute_import(parsed: ParsedZip) -> dict:
+    """Import a validated ZIP, skipping only the rows that fail validation."""
+    summary = {
+        "categories_created": 0,
+        "categories_reused": 0,
+        "products_created": 0,
+        "products_updated": 0,
+        "products_skipped": 0,
+        "products_failed": 0,
+        "images_saved": 0,
+        "errors": [],
+    }
+
+    for index, row in enumerate(parsed.categories, start=1):
+        try:
+            with transaction.atomic():
+                _, created = _get_or_create_category(row)
+            if created:
+                summary["categories_created"] += 1
+            else:
+                summary["categories_reused"] += 1
+        except Exception as exc:  # noqa: BLE001 - reported to the admin user
+            summary["errors"].append(f"categories.csv row {index}: {_error_text(exc)}")
+
+    for index, row in enumerate(parsed.products, start=1):
+        try:
+            result = _import_product_row(row, parsed.images)
+        except ZipImportRowError as exc:
+            summary["products_failed"] += 1
+            summary["errors"].append(f"products.csv row {index}: {exc}")
+            continue
+        except Exception as exc:  # noqa: BLE001 - reported to the admin user
+            summary["products_failed"] += 1
+            summary["errors"].append(f"products.csv row {index}: {_error_text(exc)}")
+            continue
+
+        if result == "created":
+            summary["products_created"] += 1
+        elif result == "updated":
+            summary["products_updated"] += 1
+        else:
+            summary["products_skipped"] += 1
+        if result in {"created", "updated"} and row["image_url"]:
+            summary["images_saved"] += 1
+
+    return summary
+
+
+def _error_text(exc: Exception) -> str:
+    messages = getattr(exc, "messages", None)
+    if messages:
+        return "; ".join(str(message) for message in messages)
+    return str(exc) or exc.__class__.__name__
+
+
+def _validate_zip_member(info: zipfile.ZipInfo) -> None:
+    name = info.filename
+    if not name or "\x00" in name or len(name) > MAX_IMAGE_PATH_LENGTH:
+        raise ZipImportError("The ZIP contains an invalid entry name.")
+
+    if info.flag_bits & 0x1:
+        raise ZipImportError("Encrypted ZIP entries are not supported.")
+
+    mode = info.external_attr >> 16
+    if mode and stat.S_ISLNK(mode):
+        raise ZipImportError("Symbolic links in ZIP files are not supported.")
+
+    normalized = name.replace("\\", "/")
+    if normalized.startswith("/") or re.match(r"^[A-Za-z]:", normalized):
+        raise ZipImportError("Absolute paths are not allowed in the ZIP.")
+
+    if any(part == ".." for part in PurePosixPath(normalized).parts):
+        raise ZipImportError("Parent-directory paths are not allowed in the ZIP.")
+
+    if info.compress_size > 0:
+        ratio = info.file_size / info.compress_size
+        if ratio > MAX_ZIP_COMPRESSION_RATIO:
+            raise ZipImportError("The ZIP contains a suspiciously compressed file.")
+
+
+def _normalize_zip_name(name: str) -> str:
+    normalized = name.replace("\\", "/")
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    if normalized.startswith("/") or re.match(r"^[A-Za-z]:", normalized):
+        raise ZipImportError("Absolute paths are not allowed in the ZIP.")
+    if any(part == ".." for part in PurePosixPath(normalized).parts):
+        raise ZipImportError("Parent-directory paths are not allowed in the ZIP.")
+    return normalized
+
+
+def _normalize_relative_image_path(value: str) -> str:
+    normalized = value.strip().replace("\\", "/")
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    if normalized.startswith("/") or re.match(r"^[A-Za-z]:", normalized):
+        raise ZipImportRowError("image_url must be a relative ZIP path or an HTTPS URL.")
+    if any(part == ".." for part in PurePosixPath(normalized).parts):
+        raise ZipImportRowError("image_url cannot use parent-directory paths.")
+    if not normalized:
+        raise ZipImportRowError("image_url is empty.")
+    return normalized
+
+
+def _parse_csv(data: bytes, filename: str, required: tuple[str, ...], parsed: ParsedZip) -> list[dict]:
+    if len(data) > MAX_CSV_BYTES:
+        raise ZipImportError(f"{filename} is too large.")
+
+    try:
+        text = io.TextIOWrapper(io.BytesIO(data), encoding="utf-8-sig", newline="")
+        reader = csv.DictReader(text)
+        raw_headers = reader.fieldnames
+        if not raw_headers:
+            raise ZipImportError(f"{filename} has no header row.")
+
+        headers = [header.strip() for header in raw_headers]
+        if len(set(headers)) != len(headers):
+            raise ZipImportError(f"{filename} has duplicate headers.")
+        reader.fieldnames = headers
+
+        missing = [header for header in required if header not in headers]
+        if missing:
+            raise ZipImportError(
+                f"{filename} is missing required headers: {', '.join(missing)}."
+            )
+        extra = [header for header in headers if header not in required]
+        if extra:
+            parsed.warnings.append(
+                f"{filename}: ignored extra headers: {', '.join(extra)}."
+            )
+
+        rows: list[dict] = []
+        for row in reader:
+            if None in row:
+                raise ZipImportError(
+                    f"{filename} row {reader.line_num} has too many columns."
+                )
+            rows.append({header: (row.get(header) or "").strip() for header in headers})
+    except UnicodeDecodeError as exc:
+        raise ZipImportError(f"{filename} must be UTF-8 encoded.") from exc
+    except csv.Error as exc:
+        raise ZipImportError(f"Could not read {filename}: {exc}") from exc
+
+    return rows
+
+
+def _normalize_category_rows(rows: list[dict]) -> list[dict]:
+    normalized: list[dict] = []
+    for index, row in enumerate(rows, start=2):
+        name = row.get("name", "").strip()
+        if not name:
+            raise ZipImportError(f"categories.csv row {index}: name is required.")
+
+        slug = row.get("slug", "").strip()
+        if slug:
+            slug = slugify(slug)
+            if not slug:
+                raise ZipImportError(
+                    f"categories.csv row {index}: slug is not valid."
+                )
+        normalized.append({"name": name, "slug": slug})
+    return normalized
+
+
+def _normalize_product_rows(rows: list[dict]) -> list[dict]:
+    normalized: list[dict] = []
+    for index, row in enumerate(rows, start=2):
+        name = row.get("name", "").strip()
+        if not name:
+            raise ZipImportError(f"products.csv row {index}: name is required.")
+
+        category = row.get("category", "").strip()
+        if not category:
+            raise ZipImportError(f"products.csv row {index}: category is required.")
+
+        description = row.get("description", "").strip()
+        if not description:
+            raise ZipImportError(f"products.csv row {index}: description is required.")
+
+        try:
+            price = Decimal(row.get("price", "").strip())
+        except (InvalidOperation, ValueError) as exc:
+            raise ZipImportError(
+                f"products.csv row {index}: price must be a valid number."
+            ) from exc
+        if not price.is_finite() or price <= 0:
+            raise ZipImportError(
+                f"products.csv row {index}: price must be greater than zero."
+            )
+
+        try:
+            stock = int(row.get("stock_quantity", "").strip())
+        except (TypeError, ValueError) as exc:
+            raise ZipImportError(
+                f"products.csv row {index}: stock_quantity must be a whole number."
+            ) from exc
+        if stock < 0:
+            raise ZipImportError(
+                f"products.csv row {index}: stock_quantity cannot be negative."
+            )
+
+        slug = row.get("slug", "").strip()
+        if slug:
+            slug = slugify(slug)
+            if not slug:
+                raise ZipImportError(f"products.csv row {index}: slug is not valid.")
+
+        image_url = row.get("image_url", "").strip()
+        if image_url and not image_url.startswith("https://"):
+            image_url = _normalize_relative_image_path(image_url)
+            suffix = PurePosixPath(image_url).suffix.lower()
+            if suffix not in ALLOWED_IMAGE_EXTENSIONS:
+                raise ZipImportError(
+                    f"products.csv row {index}: image_url must point to a JPG, JPEG, PNG or WebP image."
+                )
+        elif image_url:
+            _validate_https_url_shape(image_url)
+
+        normalized.append(
+            {
+                "name": name,
+                "category": category,
+                "description": description,
+                "price": price,
+                "stock_quantity": stock,
+                "slug": slug,
+                "image_url": image_url,
+            }
+        )
+    return normalized
+
+
+def _get_or_create_category(row: dict) -> tuple[Category, bool]:
+    name = row["name"]
+    slug = row.get("slug", "")
+
+    existing = Category.objects.filter(name__exact=name).first()
+    if existing is None:
+        existing = Category.objects.filter(name__iexact=name).first()
+    if existing is None and slug:
+        existing = Category.objects.filter(slug=slug).first()
+        if existing is not None and existing.name.casefold() != name.casefold():
+            raise ZipImportRowError(
+                f"slug '{slug}' belongs to another category: {existing.name}."
+            )
+
+    if existing is not None:
+        return existing, False
+
+    category = Category(name=name, slug=slug)
+    category.save()
+    return category, True
+
+
+def _resolve_category(name: str) -> Category:
+    category = Category.objects.filter(name__exact=name).first()
+    if category is None:
+        category = Category.objects.filter(name__iexact=name).first()
+    if category is None:
+        category = Category.objects.filter(slug=slugify(name)).first()
+    if category is None:
+        raise ZipImportRowError(
+            f"Category '{name}' does not exist. Add it in categories.csv or create it first."
+        )
+    return category
+
+
+def _match_product(row: dict) -> tuple[Product, bool]:
+    name = row["name"]
+    slug = row.get("slug", "")
+    queryset = Product.objects.select_for_update()
+
+    if slug:
+        product = queryset.filter(slug=slug).first()
+        if product is not None:
+            return product, False
+
+        matches = list(queryset.filter(name__iexact=name)[:2])
+        if len(matches) == 1:
+            raise ZipImportRowError(
+                f"Product '{name}' already exists with slug '{matches[0].slug}'. "
+                "Use that slug to update it, or choose a different product name."
+            )
+        if len(matches) > 1:
+            raise ZipImportRowError(
+                f"Multiple products named '{name}' exist. Provide a slug to identify the product."
+            )
+        return Product(name=name, slug=slug), True
+
+    matches = list(queryset.filter(name__iexact=name)[:2])
+    if len(matches) == 1:
+        return matches[0], False
+    if len(matches) > 1:
+        raise ZipImportRowError(
+            f"Multiple products named '{name}' exist. Provide a slug to identify the product."
+        )
+    return Product(name=name), True
+
+
+def _import_product_row(row: dict, images: dict[str, bytes]) -> str:
+    saved_files: list[str] = []
+    try:
+        with transaction.atomic():
+            category = _resolve_category(row["category"])
+            product, created = _match_product(row)
+
+            product.name = row["name"]
+            product.category = category
+            product.description = row["description"]
+            product.price = row["price"]
+            product.stock_quantity = row["stock_quantity"]
+            product.save()
+
+            image_url = row.get("image_url", "")
+            if image_url:
+                data, filename = _resolve_image(image_url, images)
+                extension = _detect_image_extension(data, filename)
+                safe_filename = f"{product.slug or 'product'}-{uuid4().hex[:10]}{extension}"
+                content = ContentFile(data, name=safe_filename)
+                validate_product_image(content)
+                previous_image = product.image.name if not created else ""
+                product.image.save(safe_filename, content, save=True)
+                saved_files.append(product.image.name)
+                if (
+                    previous_image
+                    and previous_image != product.image.name
+                    and not any(name == previous_image for name in saved_files[:-1])
+                ):
+                    try:
+                        default_storage.delete(previous_image)
+                    except Exception:  # noqa: BLE001 - cleanup is best-effort
+                        pass
+
+            return "created" if created else "updated"
+    except Exception:
+        for name in saved_files:
+            try:
+                default_storage.delete(name)
+            except Exception:  # noqa: BLE001 - cleanup is best-effort
+                pass
+        raise
+
+
+def _resolve_image(image_url: str, images: dict[str, bytes]) -> tuple[bytes, str]:
+    if image_url.startswith("https://"):
+        data = _download_https_image(image_url)
+        path = PurePosixPath(urlparse(image_url).path).name or "product-image.jpg"
+        return data, path
+
+    normalized = _normalize_relative_image_path(image_url)
+    data = images.get(normalized)
+    if data is not None:
+        return data, PurePosixPath(normalized).name
+
+    basename = PurePosixPath(normalized).name
+    matches = [name for name in images if PurePosixPath(name).name == basename]
+    if len(matches) == 1:
+        return images[matches[0]], basename
+    if len(matches) > 1:
+        raise ZipImportRowError(
+            f"image_url '{image_url}' is ambiguous; use the full relative path."
+        )
+    raise ZipImportRowError(f"Image '{image_url}' was not found in the ZIP.")
+
+
+def _detect_image_extension(data: bytes, fallback_name: str) -> str:
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            image_format = (image.format or "").upper()
+    except Exception as exc:  # noqa: BLE001 - Pillow errors vary
+        raise ZipImportRowError("The image file is not a valid image.") from exc
+
+    extension = PIL_FORMAT_TO_EXT.get(image_format)
+    if extension:
+        return extension
+
+    fallback = PurePosixPath(fallback_name).suffix.lower()
+    if fallback in ALLOWED_IMAGE_EXTENSIONS:
+        return fallback
+    raise ZipImportRowError("Only JPG, JPEG, PNG and WebP images are supported.")
+
+
+def _validate_https_url_shape(url: str) -> None:
+    parsed = urlparse(url)
+    if parsed.scheme != "https":
+        raise ZipImportRowError("image_url must use HTTPS.")
+    if not parsed.hostname:
+        raise ZipImportRowError("image_url has no hostname.")
+    if parsed.username or parsed.password:
+        raise ZipImportRowError("image_url must not include credentials.")
+    if parsed.port not in (None, 443):
+        raise ZipImportRowError("image_url must use the standard HTTPS port.")
+
+
+def _assert_public_host(hostname: str) -> None:
+    try:
+        if ipaddress.ip_address(hostname).is_global:
+            return
+        raise ZipImportRowError(f"image_url host '{hostname}' is not public.")
+    except ValueError:
+        pass
+
+    try:
+        infos = socket.getaddrinfo(hostname, None, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise ZipImportRowError(f"Could not resolve image_url host '{hostname}'.") from exc
+
+    if not infos:
+        raise ZipImportRowError(f"Could not resolve image_url host '{hostname}'.")
+
+    for info in infos:
+        address = info[4][0]
+        try:
+            ip = ipaddress.ip_address(address)
+        except ValueError:
+            raise ZipImportRowError(f"Could not validate image_url host '{hostname}'.")
+        if not ip.is_global:
+            raise ZipImportRowError(f"image_url host '{hostname}' is not public.")
+
+
+def _download_https_image(url: str) -> bytes:
+    _validate_https_url_shape(url)
+    opener = build_opener(_NoRedirectHandler())
+    current = url
+
+    for _ in range(MAX_HTTPS_REDIRECTS + 1):
+        _validate_https_url_shape(current)
+        _assert_public_host(urlparse(current).hostname or "")
+        request = Request(
+            current,
+            headers={
+                "User-Agent": "SHOPY-ZIP-Product-Import/1.0",
+                "Accept": "image/jpeg,image/png,image/webp",
+            },
+        )
+
+        try:
+            with opener.open(request, timeout=HTTPS_TIMEOUT_SECONDS) as response:
+                status = getattr(response, "status", None) or response.getcode()
+                if status in REDIRECT_CODES:
+                    location = response.headers.get("Location")
+                    if not location:
+                        raise ZipImportRowError("image_url redirect has no destination.")
+                    current = urljoin(current, location)
+                    continue
+
+                length_header = response.headers.get("Content-Length")
+                if length_header:
+                    try:
+                        if int(length_header) > MAX_PRODUCT_IMAGE_SIZE:
+                            raise ZipImportRowError("The downloaded image is too large.")
+                    except ValueError:
+                        pass
+
+                data = response.read(MAX_PRODUCT_IMAGE_SIZE + 1)
+        except HTTPError as exc:
+            if exc.code in REDIRECT_CODES and exc.headers.get("Location"):
+                current = urljoin(current, exc.headers["Location"])
+                continue
+            raise ZipImportRowError(
+                f"Could not download image_url (HTTP {exc.code})."
+            ) from exc
+        except (URLError, OSError, TimeoutError, ValueError) as exc:
+            raise ZipImportRowError(f"Could not download image_url: {exc}") from exc
+
+        if len(data) > MAX_PRODUCT_IMAGE_SIZE:
+            raise ZipImportRowError("The downloaded image is too large.")
+        if not data:
+            raise ZipImportRowError("The downloaded image is empty.")
+        return data
+
+    raise ZipImportRowError("image_url redirected too many times.")

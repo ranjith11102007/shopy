@@ -28,7 +28,7 @@ NEUTRAL_ENV = {
     "DATABASE_CONN_MAX_AGE": "600",
     "DATABASE_SSL_REQUIRE": "False",
     "SHOPY_MEDIA_STORAGE": "local",
-    "RAZORPAY_TEST_MODE": "True",
+    "STRIPE_TEST_MODE": "True",
     "DJANGO_TRUST_X_FORWARDED_PROTO": "False",
     "DJANGO_SECURE_SSL_REDIRECT": "True",
     "DJANGO_SESSION_COOKIE_SECURE": "True",
@@ -64,23 +64,24 @@ ENV_EXAMPLE_KEYS = {
     "SHOPY_S3_LOCATION",
     "SHOPY_S3_QUERYSTRING_AUTH",
     "SHOPY_S3_MEDIA_URL",
-    "RAZORPAY_KEY_ID",
-    "RAZORPAY_KEY_SECRET",
-    "RAZORPAY_WEBHOOK_SECRET",
-    "RAZORPAY_TEST_MODE",
+    "STRIPE_PUBLISHABLE_KEY",
+    "STRIPE_SECRET_KEY",
+    "STRIPE_WEBHOOK_SECRET",
+    "STRIPE_TEST_MODE",
 }
 
 REQUIRED_REQUIREMENTS = {
     "django",
     "python-dotenv",
     "pillow",
-    "razorpay",
+    "stripe",
     "gunicorn",
     "whitenoise",
     "dj-database-url",
     "psycopg",
     "django-storages",
     "boto3",
+    "django-import-export",
 }
 
 LIVE_SECRET_PATTERNS = [
@@ -267,10 +268,21 @@ class ProductionSettingsTests(SimpleTestCase):
         self.assertNotEqual(code, 0)
         self.assertIn("DJANGO_SECRET_KEY is missing", output)
 
-    def test_live_razorpay_mode_refuses_to_start(self):
-        code, output = run_settings_error(RAZORPAY_TEST_MODE="False")
+    def test_live_stripe_key_is_refused_in_test_mode(self):
+        live_key = "sk_" + "live_" + "1234567890abcdef"
+        code, output = run_settings_error(
+            STRIPE_TEST_MODE="True", STRIPE_SECRET_KEY=live_key
+        )
         self.assertNotEqual(code, 0)
-        self.assertIn("Razorpay Test Mode", output)
+        self.assertIn("STRIPE_TEST_MODE=True", output)
+
+    def test_test_stripe_key_is_refused_when_test_mode_disabled(self):
+        test_key = "sk_" + "test_" + "1234567890abcdef"
+        code, output = run_settings_error(
+            STRIPE_TEST_MODE="False", STRIPE_SECRET_KEY=test_key
+        )
+        self.assertNotEqual(code, 0)
+        self.assertIn("STRIPE_TEST_MODE=False", output)
 
     def test_s3_media_requires_credentials(self):
         code, output = run_settings_error(
@@ -302,12 +314,11 @@ class RepositoryReadinessTests(SimpleTestCase):
             re.findall(r"^([A-Z][A-Z0-9_]+)=(.*)$", content, re.MULTILINE)
         )
         self.assertEqual(ENV_EXAMPLE_KEYS - set(values), set())
-        self.assertEqual(values.get("RAZORPAY_KEY_ID"), "")
-        self.assertEqual(values.get("RAZORPAY_KEY_SECRET"), "")
-        self.assertEqual(values.get("RAZORPAY_WEBHOOK_SECRET"), "")
-        self.assertEqual(values.get("RAZORPAY_TEST_MODE"), "True")
-        self.assertNotIn("rzp_live_", content)
-        self.assertIsNone(re.search(r"rzp_test_[A-Za-z0-9]{10,}", content))
+        self.assertEqual(values.get("STRIPE_PUBLISHABLE_KEY"), "")
+        self.assertEqual(values.get("STRIPE_SECRET_KEY"), "")
+        self.assertEqual(values.get("STRIPE_WEBHOOK_SECRET"), "")
+        self.assertEqual(values.get("STRIPE_TEST_MODE"), "True")
+        self.assertIsNone(re.search(r"sk_live_[A-Za-z0-9]{10,}", content))
         self.assertTrue(
             values.get("DJANGO_SECRET_KEY", "").startswith(("replace", "change"))
         )

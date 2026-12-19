@@ -1,29 +1,49 @@
 """Admin configuration for the SHOPY catalogue."""
 
 import os
+import re
+import shutil
+import tempfile
+import time
 import urllib.error
 import urllib.request
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
+from pathlib import Path
 from uuid import uuid4
 
-from django.contrib import admin
+from django.contrib import admin, messages
+from django.core.exceptions import PermissionDenied
 from django.core.files.base import ContentFile
 from django.db.models import Count, Q
+from django.shortcuts import redirect, render
 from django.templatetags.static import static
+from django.urls import path
 from django.utils.html import format_html
 from PIL import Image, UnidentifiedImageError
 
 from import_export import fields, resources, widgets
 from import_export.admin import ImportExportModelAdmin
 
-from .forms import ProductAdminForm
+from .forms import ProductAdminForm, ZipImportConfirmForm, ZipImportForm
 from .models import PRODUCT_PLACEHOLDER, Category, Product, _unique_slug
 from .validators import (
     ALLOWED_IMAGE_FORMATS,
     MAX_PRODUCT_IMAGE_DIMENSION,
     MAX_PRODUCT_IMAGE_SIZE,
 )
+from .zip_import import (
+    MAX_ZIP_UPLOAD_BYTES,
+    ZipImportError,
+    build_preview,
+    execute_import,
+    parse_zip_file,
+)
+
+ZIP_IMPORT_TEMP_ROOT = Path(tempfile.gettempdir()) / "shopy-zip-imports"
+ZIP_JOB_SESSION_KEY = "shopy_zip_import_job"
+ZIP_RESULT_SESSION_KEY = "shopy_zip_import_result"
+ZIP_JOB_MAX_AGE_SECONDS = 60 * 60
 
 
 class ProductResource(resources.ModelResource):
@@ -256,6 +276,7 @@ class CategoryAdmin(ImportExportModelAdmin):
 class ProductAdmin(ImportExportModelAdmin):
     form = ProductAdminForm
     resource_class = ProductResource
+    change_list_template = "admin/products/product/change_list.html"
     list_display = (
         "image_preview",
         "name",
@@ -317,6 +338,160 @@ class ProductAdmin(ImportExportModelAdmin):
 
     class Media:
         css = {"all": ("products/css/admin_product.css",)}
+
+    # ------------------------------------------------------------------
+    # Universal ZIP import (categories + products + images)
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _job_dir(token: str) -> Path:
+        if not re.fullmatch(r"[0-9a-fA-F-]{36}", token or ""):
+            raise ZipImportError("The import session is invalid. Upload the ZIP again.")
+        return ZIP_IMPORT_TEMP_ROOT / token
+
+    @staticmethod
+    def _cleanup_job(request) -> None:
+        job = request.session.pop(ZIP_JOB_SESSION_KEY, None)
+        if job and job.get("token"):
+            shutil.rmtree(ProductAdmin._job_dir(job["token"]), ignore_errors=True)
+
+    @staticmethod
+    def _cleanup_stale_jobs() -> None:
+        try:
+            ZIP_IMPORT_TEMP_ROOT.mkdir(parents=True, exist_ok=True)
+            now = time.time()
+            for child in ZIP_IMPORT_TEMP_ROOT.iterdir():
+                if child.is_dir() and now - child.stat().st_mtime > ZIP_JOB_MAX_AGE_SECONDS:
+                    shutil.rmtree(child, ignore_errors=True)
+        except OSError:
+            pass
+
+    @staticmethod
+    def _save_upload(uploaded) -> tuple[str, Path]:
+        token = str(uuid4())
+        job_dir = ProductAdmin._job_dir(token)
+        job_dir.mkdir(parents=True, exist_ok=True)
+        target = job_dir / "upload.zip"
+        written = 0
+        try:
+            with target.open("wb") as destination:
+                for chunk in uploaded.chunks():
+                    written += len(chunk)
+                    if written > MAX_ZIP_UPLOAD_BYTES:
+                        raise ZipImportError("The ZIP file is too large (maximum 25 MB).")
+                    destination.write(chunk)
+        except Exception:
+            shutil.rmtree(job_dir, ignore_errors=True)
+            raise
+        return token, target
+
+    def _has_import_permission(self, request) -> bool:
+        return (
+            request.user.has_perm("products.add_category")
+            and request.user.has_perm("products.add_product")
+            and request.user.has_perm("products.change_product")
+        )
+
+    def get_urls(self):
+        urls = super().get_urls()
+        custom_urls = [
+            path(
+                "import-zip/",
+                self.admin_site.admin_view(self.import_zip_view),
+                name="products_product_import_zip",
+            ),
+        ]
+        return custom_urls + urls
+
+    def import_zip_view(self, request):
+        if not self._has_import_permission(request):
+            raise PermissionDenied
+
+        self._cleanup_stale_jobs()
+        result = request.session.pop(ZIP_RESULT_SESSION_KEY, None)
+        preview = None
+        confirm_form = None
+        form = ZipImportForm()
+
+        if request.method == "POST":
+            action = request.POST.get("action", "preview")
+
+            if action == "cancel":
+                self._cleanup_job(request)
+                messages.info(request, "ZIP import cancelled. No changes were made.")
+                return redirect("admin:products_product_import_zip")
+
+            if action == "confirm":
+                job = request.session.get(ZIP_JOB_SESSION_KEY)
+                confirm_form = ZipImportConfirmForm(request.POST)
+                if not job or not confirm_form.is_valid():
+                    messages.error(request, "The import session expired. Upload the ZIP again.")
+                    self._cleanup_job(request)
+                    return redirect("admin:products_product_import_zip")
+
+                if confirm_form.cleaned_data["token"] != job.get("token"):
+                    messages.error(request, "The import session does not match. Upload the ZIP again.")
+                    self._cleanup_job(request)
+                    return redirect("admin:products_product_import_zip")
+
+                try:
+                    target = self._job_dir(job["token"]) / "upload.zip"
+                    if not target.exists():
+                        raise ZipImportError("The uploaded ZIP is no longer available.")
+                    parsed = parse_zip_file(target)
+                    result = execute_import(parsed)
+                    messages.success(
+                        request,
+                        "ZIP import finished. See the import summary below.",
+                    )
+                except ZipImportError as exc:
+                    messages.error(request, str(exc))
+                    result = None
+                finally:
+                    self._cleanup_job(request)
+
+                if result is not None:
+                    request.session[ZIP_RESULT_SESSION_KEY] = result
+                return redirect("admin:products_product_import_zip")
+
+            form = ZipImportForm(request.POST, request.FILES)
+            if form.is_valid():
+                token = None
+                try:
+                    token, target = self._save_upload(form.cleaned_data["zip_file"])
+                    parsed = parse_zip_file(target)
+                    preview = build_preview(parsed)
+                except ZipImportError as exc:
+                    if token:
+                        shutil.rmtree(self._job_dir(token), ignore_errors=True)
+                    messages.error(request, str(exc))
+                    form.add_error(None, str(exc))
+                else:
+                    job = {
+                        "token": token,
+                        "name": form.cleaned_data["zip_file"].name,
+                        "preview": preview,
+                    }
+                    request.session[ZIP_JOB_SESSION_KEY] = job
+                    if preview["can_import"]:
+                        confirm_form = ZipImportConfirmForm(initial={"token": token})
+                    else:
+                        self._cleanup_job(request)
+                        messages.error(
+                            request,
+                            "The ZIP has validation errors. Fix them and upload it again.",
+                        )
+
+        context = {
+            **self.admin_site.each_context(request),
+            "title": "Import products from ZIP",
+            "form": form,
+            "preview": preview,
+            "confirm_form": confirm_form,
+            "job": request.session.get(ZIP_JOB_SESSION_KEY),
+            "result": result,
+            "opts": Product._meta,
+        }
+        return render(request, "admin/products/product/import_zip.html", context)
 
     @admin.display(description="Preview")
     def image_preview(self, obj):

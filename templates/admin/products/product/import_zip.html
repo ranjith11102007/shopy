@@ -1,0 +1,136 @@
+{% extends "admin/base_site.html" %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Home</a>
+  &rsaquo; <a href="{% url 'admin:app_list' app_label='products' %}">Products</a>
+  &rsaquo; <a href="{% url 'admin:products_product_changelist' %}">Products</a>
+  &rsaquo; Import ZIP
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+
+  {% if result %}
+  <fieldset class="module aligned">
+    <h2>Import summary</h2>
+    <div class="form-row">
+      <p>Categories created: <strong>{{ result.categories_created }}</strong></p>
+      <p>Categories reused: <strong>{{ result.categories_reused }}</strong></p>
+      <p>Products created: <strong>{{ result.products_created }}</strong></p>
+      <p>Products updated: <strong>{{ result.products_updated }}</strong></p>
+      <p>Products skipped: <strong>{{ result.products_skipped }}</strong></p>
+      <p>Products failed: <strong>{{ result.products_failed }}</strong></p>
+      <p>Images saved: <strong>{{ result.images_saved }}</strong></p>
+    </div>
+    {% if result.errors %}
+    <div class="errornote">
+      <p>Some rows could not be imported:</p>
+      <ul>
+        {% for error in result.errors %}<li>{{ error }}</li>{% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+  </fieldset>
+  {% endif %}
+
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="preview">
+    <fieldset class="module aligned">
+      <h2>Upload products ZIP</h2>
+      {% if form.non_field_errors %}
+      <div class="errornote">{{ form.non_field_errors }}</div>
+      {% endif %}
+      <div class="form-row">
+        {{ form.zip_file.errors }}
+        <label for="{{ form.zip_file.id_for_label }}">ZIP file:</label>
+        {{ form.zip_file }}
+        {% if form.zip_file.help_text %}<div class="help">{{ form.zip_file.help_text }}</div>{% endif %}
+      </div>
+      <div class="submit-row">
+        <input type="submit" value="Validate and preview" class="default">
+      </div>
+    </fieldset>
+  </form>
+
+  {% if preview %}
+  <fieldset class="module aligned">
+    <h2>Preview</h2>
+    <p>
+      Categories: <strong>{{ preview.category_count }}</strong> &nbsp;|&nbsp;
+      Products: <strong>{{ preview.product_count }}</strong> &nbsp;|&nbsp;
+      Local images: <strong>{{ preview.image_count }}</strong>
+    </p>
+
+    {% if preview.errors %}
+    <div class="errornote">
+      <p>The ZIP has validation errors:</p>
+      <ul>
+        {% for error in preview.errors %}<li>{{ error }}</li>{% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+
+    {% if preview.warnings %}
+    <div class="help">
+      <ul>
+        {% for warning in preview.warnings %}<li>{{ warning }}</li>{% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+
+    {% if preview.categories %}
+    <h3>Categories</h3>
+    <table class="listing">
+      <thead><tr><th>Name</th><th>Slug</th></tr></thead>
+      <tbody>
+        {% for category in preview.categories %}
+        <tr><td>{{ category.name }}</td><td>{{ category.slug }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+
+    {% if preview.products %}
+    <h3>Products</h3>
+    <table class="listing">
+      <thead>
+        <tr><th>Name</th><th>Category</th><th>Slug</th><th>Image</th></tr>
+      </thead>
+      <tbody>
+        {% for product in preview.products %}
+        <tr>
+          <td>{{ product.name }}</td>
+          <td>{{ product.category }}</td>
+          <td>{{ product.slug }}</td>
+          <td>{{ product.image_url }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+
+    {% if confirm_form %}
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="confirm">
+      {{ confirm_form.token }}
+      <div class="submit-row">
+        <input type="submit" value="Import now" class="default">
+      </div>
+    </form>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="cancel">
+      <div class="submit-row">
+        <input type="submit" value="Cancel import">
+      </div>
+    </form>
+    {% endif %}
+  </fieldset>
+  {% endif %}
+
+</div>
+{% endblock %}
