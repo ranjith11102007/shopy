@@ -6,6 +6,11 @@ filenames all come from the uploaded ZIP. Nothing is hardcoded.
 Products are matched using the existing unique ``slug`` field. A blank slug is
 resolved by an unambiguous existing product name; ambiguous matches are
 reported instead of silently overwriting a product.
+
+Image handling is outcome-based: the summary reflects what actually happened to
+each ImageField (saved, replaced, skipped or failed), not merely what the CSV
+claimed. A failed image is reported per product and never rolls back the
+product data itself.
 """
 
 from __future__ import annotations
@@ -21,13 +26,12 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import PurePosixPath
 from urllib.error import HTTPError, URLError
-from urllib.parse import urljoin, urlparse
+from urllib.parse import unquote, urljoin, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
-from django.core.files.storage import default_storage
 from django.db import transaction
 from django.utils.text import slugify
 from PIL import Image
@@ -80,6 +84,24 @@ class ParsedZip:
     images: dict[str, bytes] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+
+
+@dataclass
+class ImageOutcome:
+    """What actually happened to one product's ImageField."""
+
+    status: str  # saved | replaced | skipped | failed
+    image_name: str = ""
+    error: str = ""
+
+
+@dataclass
+class ProductOutcome:
+    """Result of importing one product row, including its image outcome."""
+
+    status: str  # created | updated | skipped
+    image: ImageOutcome
+    error: str = ""
 
 
 class _NoRedirectHandler(HTTPRedirectHandler):
@@ -144,14 +166,22 @@ def parse_zip_file(path) -> ParsedZip:
     )
 
     for name, data in raw.items():
+        if _is_archive_noise(name):
+            continue
         suffix = PurePosixPath(name).suffix.lower()
         if suffix not in ALLOWED_IMAGE_EXTENSIONS:
-            parsed.warnings.append(f"{name}: skipped (not a JPG, JPEG, PNG or WebP file).")
+            parsed.warnings.append(
+                f"{name}: skipped (not a JPG, JPEG, PNG or WebP file)."
+            )
             continue
         try:
             validate_product_image(ContentFile(data, name=name))
         except ValidationError as exc:
-            parsed.errors.append(f"{name}: {'; '.join(exc.messages)}")
+            # A stray bad file must not block the whole import. If a product
+            # actually references it, that row reports a failed image instead.
+            parsed.warnings.append(
+                f"{name}: skipped, invalid image ({'; '.join(exc.messages)})."
+            )
             continue
         parsed.images[name] = data
 
@@ -187,7 +217,7 @@ def build_preview(parsed: ParsedZip) -> dict:
 
 
 def execute_import(parsed: ParsedZip) -> dict:
-    """Import a validated ZIP, skipping only the rows that fail validation."""
+    """Import a validated ZIP, reporting the real outcome of every image."""
     summary = {
         "categories_created": 0,
         "categories_reused": 0,
@@ -196,8 +226,13 @@ def execute_import(parsed: ParsedZip) -> dict:
         "products_skipped": 0,
         "products_failed": 0,
         "images_saved": 0,
+        "images_replaced": 0,
+        "images_skipped": 0,
+        "images_failed": 0,
         "errors": [],
     }
+
+    image_index = _build_image_index(parsed.images)
 
     for index, row in enumerate(parsed.categories, start=1):
         try:
@@ -211,25 +246,39 @@ def execute_import(parsed: ParsedZip) -> dict:
             summary["errors"].append(f"categories.csv row {index}: {_error_text(exc)}")
 
     for index, row in enumerate(parsed.products, start=1):
+        label = f"products.csv row {index} ({row['name']})"
         try:
-            result = _import_product_row(row, parsed.images)
+            outcome = _import_product_row(row, parsed.images, image_index)
         except ZipImportRowError as exc:
             summary["products_failed"] += 1
-            summary["errors"].append(f"products.csv row {index}: {exc}")
+            if row["image_url"]:
+                summary["images_failed"] += 1
+            summary["errors"].append(f"{label}: {exc}")
             continue
         except Exception as exc:  # noqa: BLE001 - reported to the admin user
             summary["products_failed"] += 1
-            summary["errors"].append(f"products.csv row {index}: {_error_text(exc)}")
+            if row["image_url"]:
+                summary["images_failed"] += 1
+            summary["errors"].append(f"{label}: {_error_text(exc)}")
             continue
 
-        if result == "created":
+        if outcome.status == "created":
             summary["products_created"] += 1
-        elif result == "updated":
+        elif outcome.status == "updated":
             summary["products_updated"] += 1
         else:
             summary["products_skipped"] += 1
-        if result in {"created", "updated"} and row["image_url"]:
+
+        image = outcome.image
+        if image.status == "saved":
             summary["images_saved"] += 1
+        elif image.status == "replaced":
+            summary["images_replaced"] += 1
+        elif image.status == "skipped":
+            summary["images_skipped"] += 1
+        elif image.status == "failed":
+            summary["images_failed"] += 1
+            summary["errors"].append(f"{label}: {image.error}")
 
     return summary
 
@@ -290,7 +339,32 @@ def _normalize_relative_image_path(value: str) -> str:
     return normalized
 
 
-def _parse_csv(data: bytes, filename: str, required: tuple[str, ...], parsed: ParsedZip) -> list[dict]:
+def _canonical_path_key(value: str) -> str:
+    """Canonical lookup key for a ZIP path or a CSV image_url value."""
+    normalized = value.strip().replace("\\", "/")
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    return unquote(normalized).casefold()
+
+
+def _is_archive_noise(name: str) -> bool:
+    parts = PurePosixPath(name).parts
+    if any(part == "__MACOSX" for part in parts):
+        return True
+    basename = parts[-1] if parts else ""
+    return basename.startswith("._") or basename in {".DS_Store", "Thumbs.db"}
+
+
+def _build_image_index(images: dict[str, bytes]) -> dict[str, list[str]]:
+    index: dict[str, list[str]] = {}
+    for name in images:
+        index.setdefault(_canonical_path_key(name), []).append(name)
+    return index
+
+
+def _parse_csv(
+    data: bytes, filename: str, required: tuple[str, ...], parsed: ParsedZip
+) -> list[dict]:
     if len(data) > MAX_CSV_BYTES:
         raise ZipImportError(f"{filename} is too large.")
 
@@ -394,15 +468,20 @@ def _normalize_product_rows(rows: list[dict]) -> list[dict]:
                 raise ZipImportError(f"products.csv row {index}: slug is not valid.")
 
         image_url = row.get("image_url", "").strip()
-        if image_url and not image_url.startswith("https://"):
-            image_url = _normalize_relative_image_path(image_url)
-            suffix = PurePosixPath(image_url).suffix.lower()
-            if suffix not in ALLOWED_IMAGE_EXTENSIONS:
-                raise ZipImportError(
-                    f"products.csv row {index}: image_url must point to a JPG, JPEG, PNG or WebP image."
-                )
-        elif image_url:
-            _validate_https_url_shape(image_url)
+        if image_url:
+            if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://", image_url):
+                if not image_url.casefold().startswith("https://"):
+                    raise ZipImportError(
+                        f"products.csv row {index}: only HTTPS image URLs are supported."
+                    )
+                _validate_https_url_shape(image_url)
+            else:
+                image_url = _normalize_relative_image_path(image_url)
+                suffix = PurePosixPath(unquote(image_url)).suffix.lower()
+                if suffix not in ALLOWED_IMAGE_EXTENSIONS:
+                    raise ZipImportError(
+                        f"products.csv row {index}: image_url must point to a JPG, JPEG, PNG or WebP image."
+                    )
 
         normalized.append(
             {
@@ -485,8 +564,14 @@ def _match_product(row: dict) -> tuple[Product, bool]:
     return Product(name=name), True
 
 
-def _import_product_row(row: dict, images: dict[str, bytes]) -> str:
-    saved_files: list[str] = []
+def _import_product_row(
+    row: dict, images: dict[str, bytes], image_index: dict[str, list[str]]
+) -> ProductOutcome:
+    """Save one product and attach its image, reporting the real outcome."""
+    image_url = row.get("image_url", "")
+    orphan_name = ""
+    pending_delete: tuple[object, str] | None = None
+
     try:
         with transaction.atomic():
             category = _resolve_category(row["category"])
@@ -499,51 +584,99 @@ def _import_product_row(row: dict, images: dict[str, bytes]) -> str:
             product.stock_quantity = row["stock_quantity"]
             product.save()
 
-            image_url = row.get("image_url", "")
-            if image_url:
-                data, filename = _resolve_image(image_url, images)
-                extension = _detect_image_extension(data, filename)
-                safe_filename = f"{product.slug or 'product'}-{uuid4().hex[:10]}{extension}"
-                content = ContentFile(data, name=safe_filename)
-                validate_product_image(content)
-                previous_image = product.image.name if not created else ""
-                product.image.save(safe_filename, content, save=True)
-                saved_files.append(product.image.name)
-                if (
-                    previous_image
-                    and previous_image != product.image.name
-                    and not any(name == previous_image for name in saved_files[:-1])
-                ):
-                    try:
-                        default_storage.delete(previous_image)
-                    except Exception:  # noqa: BLE001 - cleanup is best-effort
-                        pass
+            if not image_url:
+                image_outcome = ImageOutcome("skipped")
+            else:
+                try:
+                    with transaction.atomic():
+                        data, source_name = _resolve_image(
+                            image_url, images, image_index
+                        )
+                        extension = _detect_image_extension(data, source_name)
+                        safe_filename = (
+                            f"{product.slug or 'product'}-{uuid4().hex[:10]}{extension}"
+                        )
+                        content = ContentFile(data, name=safe_filename)
+                        validate_product_image(content)
+                        content.seek(0)
 
-            return "created" if created else "updated"
-    except Exception:
-        for name in saved_files:
+                        previous = "" if created else product.image.name
+                        product.image.save(safe_filename, content, save=False)
+                        orphan_name = product.image.name
+                        product.save(update_fields=["image"])
+
+                        stored_name = product.image.name
+                        if not stored_name or not product.image.storage.exists(stored_name):
+                            raise ZipImportRowError(
+                                "storage did not confirm the saved image"
+                            )
+                        orphan_name = ""
+
+                        status = "replaced" if previous else "saved"
+                        image_outcome = ImageOutcome(status, stored_name)
+                        if previous and previous != stored_name:
+                            pending_delete = (product.image.storage, previous)
+                except Exception as exc:  # noqa: BLE001 - reported per product
+                    if orphan_name:
+                        try:
+                            product.image.storage.delete(orphan_name)
+                        except Exception:  # noqa: BLE001 - best effort
+                            pass
+                        orphan_name = ""
+                    image_outcome = ImageOutcome(
+                        "failed", error=f"image '{image_url}': {_error_text(exc)}"
+                    )
+
+        # Only after the outer transaction commits remove a replaced file.
+        if pending_delete is not None:
+            storage, name = pending_delete
             try:
-                default_storage.delete(name)
+                storage.delete(name)
             except Exception:  # noqa: BLE001 - cleanup is best-effort
+                pass
+
+        return ProductOutcome("created" if created else "updated", image_outcome)
+    except Exception:
+        if orphan_name:
+            try:
+                Product._meta.get_field("image").storage.delete(orphan_name)
+            except Exception:  # noqa: BLE001 - best effort
                 pass
         raise
 
 
-def _resolve_image(image_url: str, images: dict[str, bytes]) -> tuple[bytes, str]:
-    if image_url.startswith("https://"):
+def _resolve_image(
+    image_url: str, images: dict[str, bytes], image_index: dict[str, list[str]]
+) -> tuple[bytes, str]:
+    if image_url.casefold().startswith("https://"):
         data = _download_https_image(image_url)
         path = PurePosixPath(urlparse(image_url).path).name or "product-image.jpg"
         return data, path
 
     normalized = _normalize_relative_image_path(image_url)
-    data = images.get(normalized)
-    if data is not None:
-        return data, PurePosixPath(normalized).name
+    key = _canonical_path_key(normalized)
 
-    basename = PurePosixPath(normalized).name
-    matches = [name for name in images if PurePosixPath(name).name == basename]
+    # 1) Exact normalized path (case-insensitive, separators and ./ normalized).
+    matches = sorted(image_index.get(key, []))
+    if matches:
+        return images[matches[0]], matches[0]
+
+    # 2) Suffix match: CSV path is the tail of a deeper ZIP path.
+    matches = sorted(
+        name for name in images if _canonical_path_key(name).endswith("/" + key)
+    )
+    if matches:
+        return images[matches[0]], matches[0]
+
+    # 3) Basename match for arbitrary folder names.
+    basename = PurePosixPath(key).name
+    matches = sorted(
+        name
+        for name in images
+        if PurePosixPath(_canonical_path_key(name)).name == basename
+    )
     if len(matches) == 1:
-        return images[matches[0]], basename
+        return images[matches[0]], matches[0]
     if len(matches) > 1:
         raise ZipImportRowError(
             f"image_url '{image_url}' is ambiguous; use the full relative path."
@@ -556,21 +689,21 @@ def _detect_image_extension(data: bytes, fallback_name: str) -> str:
         with Image.open(io.BytesIO(data)) as image:
             image_format = (image.format or "").upper()
     except Exception as exc:  # noqa: BLE001 - Pillow errors vary
-        raise ZipImportRowError("The image file is not a valid image.") from exc
+        raise ZipImportRowError("the image file is not a valid image") from exc
 
     extension = PIL_FORMAT_TO_EXT.get(image_format)
     if extension:
         return extension
 
-    fallback = PurePosixPath(fallback_name).suffix.lower()
+    fallback = PurePosixPath(unquote(fallback_name)).suffix.lower()
     if fallback in ALLOWED_IMAGE_EXTENSIONS:
         return fallback
-    raise ZipImportRowError("Only JPG, JPEG, PNG and WebP images are supported.")
+    raise ZipImportRowError("only JPG, JPEG, PNG and WebP images are supported")
 
 
 def _validate_https_url_shape(url: str) -> None:
     parsed = urlparse(url)
-    if parsed.scheme != "https":
+    if parsed.scheme.casefold() != "https":
         raise ZipImportRowError("image_url must use HTTPS.")
     if not parsed.hostname:
         raise ZipImportRowError("image_url has no hostname.")

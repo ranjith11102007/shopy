@@ -22,7 +22,12 @@
       <p>Products updated: <strong>{{ result.products_updated }}</strong></p>
       <p>Products skipped: <strong>{{ result.products_skipped }}</strong></p>
       <p>Products failed: <strong>{{ result.products_failed }}</strong></p>
+    </div>
+    <div class="form-row">
       <p>Images saved: <strong>{{ result.images_saved }}</strong></p>
+      <p>Images replaced: <strong>{{ result.images_replaced }}</strong></p>
+      <p>Images skipped: <strong>{{ result.images_skipped }}</strong></p>
+      <p>Images failed: <strong>{{ result.images_failed }}</strong></p>
     </div>
     {% if result.errors %}
     <div class="errornote">

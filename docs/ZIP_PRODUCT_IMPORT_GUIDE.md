@@ -22,7 +22,7 @@ shop-import.zip
 - Category names, product names, slugs and image filenames are **never hardcoded**. Use whatever names you want.
 - The `image_url` column in `products.csv` decides which image belongs to which product.
 - `image_url` can be a **relative path inside the ZIP** (`images/photo.png`) or an **HTTPS URL** (`https://.../photo.jpg`).
-- A relative path is matched against the ZIP entry names exactly first, then by filename if unique.
+- Relative paths are normalized before matching: `./` prefixes, backslashes, URL escaping, letter case and extra folder depth are handled.
 
 ## CSV formats
 
@@ -51,6 +51,7 @@ Rules:
 - `category`: must already exist or be created in `categories.csv` in the same ZIP.
 - `image_url`: blank, a relative ZIP path, or an HTTPS URL. JPG/JPEG/PNG/WebP only.
 - Blank `image_url` on an update **preserves the current image**.
+- A missing or invalid image is **reported for that product** but does not discard the product row.
 
 ## How products are matched
 
@@ -60,18 +61,35 @@ Rules:
 - Products/categories absent from a new ZIP are **never deleted**.
 - `categories.csv` reuses categories by exact name (case-insensitive fallback) so re-imports do not create duplicates.
 
-## Workflow
+## How images are matched (in order)
+
+1. Exact normalized relative path (case-insensitive, separators and `./` normalized).
+2. Suffix match — the CSV path is the tail of a deeper ZIP path (e.g. CSV `images/a.png`, ZIP `uploads/2026/images/a.png`).
+3. Basename match — only when the filename is unique in the ZIP.
+
+If several ZIP files share the same basename, use the full relative path in `image_url`. macOS archive noise (`__MACOSX`, `.DS_Store`, `._` files) is ignored and cannot block an import.
+
+## Workflow and summary
 
 1. **Validate and preview** — the ZIP is parsed in memory; nothing is written to the database. You see counts, warnings and errors.
-2. **Import now** — confirmed imports run per-row in database transactions; bad rows are reported, good rows are saved.
-3. An **import summary** shows created/updated/skipped/failed counts and all errors.
+2. **Import now** — confirmed imports run per-row in database transactions; image failures are isolated to the image only.
+3. An **import summary** shows:
+
+   - Products created / updated / skipped / failed
+   - **Images saved** — new products that received an image
+   - **Images replaced** — existing products whose image was explicitly replaced
+   - **Images skipped** — rows with a blank `image_url` (existing image preserved)
+   - **Images failed** — image was missing, invalid or could not be stored
+
+   An image is counted as saved/replaced only after storage confirms the file and the `ImageField` has been updated. Errors name the affected product and image path.
 
 ## Images and storage
 
 - Local images are read directly from the ZIP (never extracted to disk) and validated with Pillow before saving.
 - HTTPS images are downloaded with timeouts, redirect validation, size limits and public-host checks (private/internal addresses are rejected).
-- Saved filenames are slug + random suffix to avoid collisions.
-- Images are written through Django's configured storage backend. In production, set the existing B2/S3-compatible media environment variables in Render so images persist; the importer does not rely on Render's temporary filesystem.
+- Saved filenames are slug + random suffix to avoid collisions; no temporary filesystem path is ever stored in the database.
+- Images are written through the product `ImageField` using Django's configured storage backend. In production, set the existing B2/S3-compatible media environment variables in Render so images persist; the importer does not rely on Render's temporary filesystem.
+- Replaced images are removed from the same storage backend only after the database change commits.
 
 ## Limits
 

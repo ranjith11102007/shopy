@@ -52,6 +52,12 @@ def png_bytes(color="green", size=(30, 20)):
     return buffer.getvalue()
 
 
+def jpeg_bytes(color="blue", size=(20, 15)):
+    buffer = io.BytesIO()
+    Image.new("RGB", size, color).save(buffer, format="JPEG")
+    return buffer.getvalue()
+
+
 def csv_bytes(headers, rows):
     output = io.StringIO()
     writer = csv.writer(output)
@@ -223,6 +229,157 @@ class ZipImporterTests(TestCase):
             Path(Product.objects.get(slug="second").image.name).name.startswith("second-")
         )
 
+    def test_case_insensitive_nested_path_matching(self):
+        summary = self.parse_and_import(
+            build_zip(
+                categories=[["Style", "style"]],
+                products=[
+                    product_row(
+                        "Shirt", "Style", "shirt", "./Images/Blue Shirt.JPG"
+                    )
+                ],
+                images={"images/blue shirt.jpg": jpeg_bytes()},
+            )
+        )
+        self.assertEqual(summary["images_saved"], 1)
+        shirt = Product.objects.get(slug="shirt")
+        self.assertTrue(shirt.image.name.endswith(".jpg"))
+        self.assertTrue(shirt.image.storage.exists(shirt.image.name))
+
+    def test_suffix_matching_when_zip_has_extra_folder_prefix(self):
+        summary = self.parse_and_import(
+            build_zip(
+                categories=[("Cat", "cat")],
+                products=[product_row("Cup", "Cat", "cup", "images/cup.png")],
+                images={"uploads/2026/images/cup.png": png_bytes()},
+            )
+        )
+        self.assertEqual(summary["images_saved"], 1)
+        self.assertTrue(Product.objects.get(slug="cup").image.name)
+
+    def test_all_supported_image_formats(self):
+        webp = io.BytesIO()
+        Image.new("RGB", (12, 12), "red").save(webp, format="WEBP")
+        formats = {
+            "photo.jpg": jpeg_bytes(),
+            "photo.jpeg": jpeg_bytes(),
+            "photo.png": png_bytes(),
+            "photo.webp": webp.getvalue(),
+        }
+        rows = [
+            product_row(f"Item {i}", "Cat", f"item-{i}", name)
+            for i, name in enumerate(formats)
+        ]
+        summary = self.parse_and_import(
+            build_zip(
+                categories=[["Cat", "cat"]],
+                products=rows,
+                images=formats,
+            )
+        )
+        self.assertEqual(summary["images_saved"], 4)
+        self.assertEqual(summary["images_failed"], 0)
+        # JPEG content is normalized to the canonical .jpg extension.
+        expected = {".jpg", ".png", ".webp"}
+        self.assertEqual(
+            {
+                Path(product.image.name).suffix
+                for product in Product.objects.all()
+            },
+            expected,
+        )
+        self.assertEqual(Product.objects.count(), 4)
+
+    def test_archive_noise_does_not_block_import(self):
+        parsed = self.parse(
+            build_zip(
+                categories=[["Cat", "cat"]],
+                products=[product_row("Clean", "Cat", "clean", "images/photo.png")],
+                images={
+                    "images/photo.png": png_bytes(),
+                    "__MACOSX/._photo.png": b"not an image",
+                    "images/.DS_Store": b"junk",
+                },
+            )
+        )
+        self.assertTrue(build_preview(parsed)["can_import"])
+        summary = execute_import(parsed)
+        self.assertEqual(summary["images_saved"], 1)
+        self.assertEqual(summary["images_failed"], 0)
+        self.assertTrue(Product.objects.get(slug="clean").image.name)
+
+    def test_image_saved_via_storage_with_public_media_url(self):
+        self.parse_and_import(
+            build_zip(
+                categories=[["Cat", "cat"]],
+                products=[product_row("Public", "Cat", "public", "photo.png")],
+                images={"photo.png": png_bytes()},
+            )
+        )
+        product = Product.objects.get(slug="public")
+        self.assertTrue(product.image.name.startswith("products/"))
+        self.assertNotIn("\\", product.image.name)
+        self.assertFalse(Path(product.image.name).is_absolute())
+        self.assertTrue(product.image.storage.exists(product.image.name))
+        self.assertIn("products/", product.image.url)
+
+    def test_storage_failure_is_counted_and_reported(self):
+        with patch(
+            "django.core.files.storage.FileSystemStorage.save",
+            side_effect=OSError("storage unavailable"),
+        ):
+            summary = self.parse_and_import(
+                build_zip(
+                    categories=[["Cat", "cat"]],
+                    products=[product_row("Disk", "Cat", "disk", "photo.png")],
+                    images={"photo.png": png_bytes()},
+                )
+            )
+        self.assertEqual(summary["products_created"], 1)
+        self.assertEqual(summary["images_failed"], 1)
+        self.assertEqual(summary["images_saved"], 0)
+        self.assertFalse(Product.objects.get(slug="disk").image.name)
+        self.assertTrue(any("Disk" in e for e in summary["errors"]))
+
+    def test_http_image_url_is_rejected_clearly(self):
+        with self.assertRaises(ZipImportError) as ctx:
+            self.parse(
+                build_zip(
+                    products=[
+                        product_row("Net", "Cat", "net", "http://example.com/a.png")
+                    ]
+                )
+            )
+        self.assertIn("only HTTPS image URLs", str(ctx.exception))
+
+    def test_summary_counts_all_image_outcomes(self):
+        self.parse_and_import(
+            build_zip(
+                categories=[["Cat", "cat"]],
+                products=[
+                    product_row("Existing", "Cat", "existing", "one.png")
+                ],
+                images={"one.png": png_bytes()},
+            )
+        )
+        summary = self.parse_and_import(
+            build_zip(
+                products=[
+                    product_row("Existing", "Cat", "existing", "two.png"),
+                    product_row("Untouched", "Cat", "untouched"),
+                    product_row("Broken", "Cat", "broken", "missing.png"),
+                    product_row("Fresh", "Cat", "fresh", "three.png"),
+                ],
+                images={"two.png": png_bytes(), "three.png": png_bytes()},
+            )
+        )
+        self.assertEqual(summary["images_replaced"], 1)
+        self.assertEqual(summary["images_skipped"], 1)
+        self.assertEqual(summary["images_failed"], 1)
+        self.assertEqual(summary["images_saved"], 1)
+        self.assertEqual(summary["products_updated"], 1)
+        self.assertEqual(summary["products_created"], 3)
+
     def test_image_replacement_when_explicitly_requested(self):
         first = build_zip(
             categories=[["Tech", "tech"]],
@@ -239,6 +396,8 @@ class ZipImporterTests(TestCase):
         summary = execute_import(self.parse(second))
 
         self.assertEqual(summary["products_updated"], 1)
+        self.assertEqual(summary["images_replaced"], 1)
+        self.assertEqual(summary["images_saved"], 0)
         phone = Product.objects.get(slug="phone")
         self.assertEqual(Product.objects.count(), 1)
         self.assertNotEqual(phone.image.name, old_image_name)
@@ -268,6 +427,7 @@ class ZipImporterTests(TestCase):
         )
         lamp = Product.objects.get(slug="lamp")
         self.assertEqual(summary["products_updated"], 1)
+        self.assertEqual(summary["images_skipped"], 1)
         self.assertEqual(lamp.image.name, original_name)
         self.assertEqual(str(lamp.price), "99.00")
         self.assertEqual(lamp.stock_quantity, 2)
@@ -362,24 +522,33 @@ class ZipImporterTests(TestCase):
         with self.assertRaises(ZipImportError):
             self.parse(bad_stock)
 
-    def test_missing_image_fails_only_that_row(self):
+    def test_missing_image_is_reported_without_losing_the_product(self):
         parsed = self.parse(
             build_zip(
                 categories=[["Cat", "cat"]],
                 products=[
-                    product_row("Found", "Cat", "found"),
+                    product_row("Found", "Cat", "found", "yes.png"),
                     product_row("Missing", "Cat", "missing", "nope.png"),
                 ],
+                images={"yes.png": png_bytes()},
             )
         )
         summary = execute_import(parsed)
-        self.assertEqual(summary["products_created"], 1)
-        self.assertEqual(summary["products_failed"], 1)
+        self.assertEqual(summary["products_created"], 2)
+        self.assertEqual(summary["products_failed"], 0)
+        self.assertEqual(summary["images_saved"], 1)
+        self.assertEqual(summary["images_failed"], 1)
         self.assertTrue(Product.objects.filter(slug="found").exists())
-        self.assertFalse(Product.objects.filter(slug="missing").exists())
-        self.assertTrue(any("not found in the ZIP" in e for e in summary["errors"]))
+        missing = Product.objects.get(slug="missing")
+        self.assertFalse(missing.image.name)
+        self.assertTrue(
+            any(
+                "Missing" in e and "not found in the ZIP" in e
+                for e in summary["errors"]
+            )
+        )
 
-    def test_invalid_image_is_reported_and_not_imported(self):
+    def test_invalid_image_is_reported_and_product_still_imported(self):
         parsed = self.parse(
             build_zip(
                 categories=[["Cat", "cat"]],
@@ -387,10 +556,13 @@ class ZipImporterTests(TestCase):
                 images={"broken.png": b"this is not an image"},
             )
         )
-        self.assertFalse(build_preview(parsed)["can_import"])
-        self.assertTrue(any("broken.png" in e for e in parsed.errors))
+        self.assertTrue(build_preview(parsed)["can_import"])
+        self.assertTrue(any("broken.png" in w for w in parsed.warnings))
         summary = execute_import(parsed)
-        self.assertEqual(summary["products_failed"], 1)
+        self.assertEqual(summary["products_created"], 1)
+        self.assertEqual(summary["images_failed"], 1)
+        self.assertFalse(Product.objects.get(slug="bad").image.name)
+        self.assertTrue(any("Bad" in e for e in summary["errors"]))
 
     def test_invalid_zip_file_rejected(self):
         with self.assertRaises(ZipImportError):
