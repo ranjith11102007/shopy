@@ -55,8 +55,18 @@ payment tests mock the gateway; no real card data is ever handled or stored.
 - Admin product management with search, filters and image previews
 - JPG/JPEG/PNG/WebP uploads verified by content, size and dimensions
 - Database-driven homepage with categories, featured and latest products
-- Catalogue search, category filter, price/newest sorting and pagination
+- Catalogue search, category filter, price-band and in-stock filters, sorting and
+  pagination
 - Product detail pages with related products and a branded placeholder
+
+### Storefront design
+
+- Search-first marketplace header with a utility bar and a real-category rail
+- Compact grid listings with a sidebar filter panel and sticky filter toolbar
+- Horizontal featured/latest product rails on the homepage
+- Sticky buy box on product detail and sticky summaries on cart and checkout
+- SHOPY palette and branding throughout; no copied marketplace logos or assets
+- No invented ratings, reviews or strike-through prices — only real catalogue data
 
 ### Cart and checkout
 
@@ -319,7 +329,8 @@ Full guide: [`docs/ZIP_PRODUCT_IMPORT_GUIDE.md`](docs/ZIP_PRODUCT_IMPORT_GUIDE.m
 ### Catalogue
 
 - Only active products appear in public queries.
-- Search, category, sorting and pagination work together.
+- Search, category, price-band, in-stock filters, sorting and pagination work
+  together.
 - Nine products are shown per page and filters are preserved.
 - Inactive or unknown product slugs return **404**.
 - Missing images use `static/img/product-placeholder.svg`.
@@ -568,11 +579,13 @@ Products and Categories.
 python manage.py test
 ```
 
-**Latest result: 255 tests, OK.** Focused suites:
+**Latest result: 258 tests, OK.** Focused suites:
 
 ```bash
 python manage.py test products.test_zip_import   # 52 ZIP importer tests
 python manage.py test products.test_csv_import
+python manage.py test products.tests.CatalogueViewTests
+python manage.py test orders.test_payments
 python manage.py test shopy.tests_deployment
 ```
 
@@ -671,7 +684,7 @@ itself. Deploy from Render's **Manual Deploy** using the latest `main`.
 | Phases 1–7 application complete | Complete |
 | CSV/ZIP catalog import and automatic image assignment | Complete |
 | README with setup, features and limitations | Complete |
-| Automated test suite (255 tests) | Complete |
+| Automated test suite (258 tests) | Complete |
 | Deployment-readiness checks | Complete |
 | Secret scan and `.gitignore` review | Complete |
 | GitHub repository created and pushed | Complete |

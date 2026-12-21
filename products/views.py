@@ -1,5 +1,7 @@
 """Catalogue views for SHOPY."""
 
+from decimal import Decimal
+
 from django.core.paginator import Paginator
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, render
@@ -19,6 +21,18 @@ SORT_LABELS = {
     "price_asc": "Price: low to high",
     "price_desc": "Price: high to low",
 }
+
+# Marketplace-style price bands. Values are validated against this mapping, so
+# arbitrary user input can never reach the ORM query.
+PRICE_BANDS = {
+    "under_500": ("Under ₹500", None, Decimal("500")),
+    "500_1000": ("₹500 – ₹1,000", Decimal("500"), Decimal("1000")),
+    "1000_2000": ("₹1,000 – ₹2,000", Decimal("1000"), Decimal("2000")),
+    "over_2000": ("Over ₹2,000", Decimal("2000"), None),
+}
+PRICE_BAND_CHOICES = [("", "All prices")] + [
+    (key, label) for key, (label, _lower, _upper) in PRICE_BANDS.items()
+]
 
 
 def _categories_with_counts():
@@ -53,6 +67,20 @@ def product_list(request):
     if query:
         products = products.filter(name__icontains=query)
 
+    price_band = request.GET.get("price", "").strip()
+    if price_band in PRICE_BANDS:
+        _label, lower, upper = PRICE_BANDS[price_band]
+        if lower is not None:
+            products = products.filter(price__gte=lower)
+        if upper is not None:
+            products = products.filter(price__lte=upper)
+    else:
+        price_band = ""
+
+    in_stock_only = request.GET.get("in_stock") == "1"
+    if in_stock_only:
+        products = products.filter(stock_quantity__gt=0)
+
     products = products.order_by(*SORT_OPTIONS[sort])
 
     categories = _categories_with_counts()
@@ -60,7 +88,9 @@ def product_list(request):
     page_obj = paginator.get_page(request.GET.get("page"))
     page_range = paginator.get_elided_page_range(page_obj.number)
 
-    has_filters = bool(query or category_slug or sort != "newest")
+    has_filters = bool(
+        query or category_slug or price_band or in_stock_only or sort != "newest"
+    )
 
     context = {
         "page_obj": page_obj,
@@ -72,6 +102,9 @@ def product_list(request):
         "category_not_found": category_not_found,
         "sort": sort,
         "sort_labels": SORT_LABELS,
+        "price_band": price_band,
+        "price_band_choices": PRICE_BAND_CHOICES,
+        "in_stock_only": in_stock_only,
         "total_results": paginator.count,
         "has_filters": has_filters,
         "page_range": page_range,

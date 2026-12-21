@@ -1,0 +1,610 @@
+/* ==========================================================================
+   SHOPY — Marketplace skin
+   Loaded after main.css. Keeps the SHOPY palette and all existing markup
+   contracts while giving the storefront a denser, search-first layout.
+   ========================================================================== */
+
+:root {
+    --container: 1320px;
+    --radius-sm: 10px;
+    --radius-md: 14px;
+    --radius-lg: 18px;
+    --radius-xl: 22px;
+}
+
+/* --------------------------------------------------------------------------
+   Shared shell
+   -------------------------------------------------------------------------- */
+
+.container {
+    padding-inline: 28px;
+}
+
+.marketplace-header {
+    background: var(--white);
+    backdrop-filter: none;
+}
+
+.utility-bar {
+    background: var(--ink);
+    color: #e9e4f5;
+    font-size: 0.8rem;
+    line-height: 1.4;
+}
+
+.utility-bar__inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    min-height: 34px;
+}
+
+.utility-bar__welcome {
+    margin: 0;
+    color: #cfc9e4;
+}
+
+.utility-bar__links {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    white-space: nowrap;
+}
+
+.utility-bar a,
+.utility-bar .link-button {
+    color: #e9e4f5;
+    font-size: inherit;
+    font-weight: 600;
+    text-decoration: none;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+}
+
+.utility-bar a:hover,
+.utility-bar .link-button:hover {
+    color: var(--yellow);
+}
+
+.marketplace-navbar {
+    display: grid;
+    grid-template-columns: auto minmax(260px, 1fr) auto;
+    align-items: center;
+    gap: 28px;
+    min-height: 78px;
+}
+
+.marketplace-navbar .brand__name {
+    font-size: 1.6rem;
+}
+
+.marketplace-search.nav-search {
+    width: 100%;
+    max-width: none;
+    border: 2px solid var(--purple);
+    border-radius: var(--radius-sm);
+    background: var(--white);
+    overflow: hidden;
+}
+
+.marketplace-search .nav-search__input {
+    min-height: 44px;
+    padding: 10px 16px;
+    font-size: 0.98rem;
+    border: 0;
+    background: var(--white);
+}
+
+.marketplace-search .nav-search__button {
+    min-width: 56px;
+    min-height: 44px;
+    border: 0;
+    border-radius: 0;
+    background: var(--yellow);
+    color: var(--ink);
+}
+
+.marketplace-search .nav-search__button:hover {
+    background: var(--purple);
+    color: var(--white);
+}
+
+.marketplace-nav__actions {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+.marketplace-nav__actions .nav-cart {
+    gap: 8px;
+    padding: 9px 14px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--purple-soft);
+    color: var(--purple-dark);
+    font-size: 0.9rem;
+    font-weight: 700;
+}
+
+.marketplace-nav__actions .nav-cart__count {
+    min-width: 22px;
+    height: 22px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--purple);
+    color: var(--white);
+    font-size: 0.78rem;
+    line-height: 22px;
+    text-align: center;
+}
+
+.marketplace-account {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.2;
+    text-decoration: none;
+}
+
+.marketplace-account__label {
+    color: var(--muted);
+    font-size: 0.74rem;
+}
+
+.marketplace-account strong {
+    color: var(--ink);
+    font-size: 0.92rem;
+}
+
+.category-rail {
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    background: var(--white);
+}
+
+.category-rail__inner {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 46px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.category-rail__inner::-webkit-scrollbar {
+    display: none;
+}
+
+.category-rail__all,
+.category-rail__link,
+.category-rail__empty {
+    flex: 0 0 auto;
+    padding: 6px 13px;
+    border-radius: 8px;
+    font-size: 0.86rem;
+    font-weight: 700;
+    white-space: nowrap;
+    text-decoration: none;
+}
+
+.category-rail__all {
+    background: var(--purple);
+    color: var(--white);
+}
+
+.category-rail__link {
+    color: var(--ink);
+}
+
+.category-rail__link:hover {
+    background: var(--purple-soft);
+    color: var(--purple-dark);
+}
+
+.category-rail__empty {
+    color: var(--muted);
+}
+
+/* --------------------------------------------------------------------------
+   Home
+   -------------------------------------------------------------------------- */
+
+.marketplace-hero {
+    padding: 32px 0 36px;
+    background:
+        radial-gradient(circle at 85% 20%, rgba(6, 182, 212, 0.14), transparent 32%),
+        radial-gradient(circle at 8% 90%, rgba(255, 183, 3, 0.14), transparent 30%),
+        var(--surface);
+}
+
+.marketplace-hero .hero__inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.75fr);
+    align-items: center;
+    gap: 40px;
+}
+
+.marketplace-hero .hero__title {
+    font-size: clamp(2.2rem, 4.6vw, 3.6rem);
+}
+
+.marketplace-hero .hero__lead {
+    max-width: 640px;
+    font-size: 1.02rem;
+}
+
+.marketplace-hero .hero__visual {
+    min-height: 250px;
+}
+
+.marketplace-hero .brand-strip {
+    margin-top: 26px;
+    border-radius: 12px;
+    background: var(--white);
+    box-shadow: var(--shadow-sm);
+}
+
+.category-grid {
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    gap: 14px;
+}
+
+.product-rail {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(215px, 1fr);
+    grid-template-columns: none;
+    gap: 14px;
+    overflow-x: auto;
+    padding-bottom: 10px;
+    scroll-snap-type: x mandatory;
+}
+
+.product-rail > * {
+    scroll-snap-align: start;
+}
+
+/* --------------------------------------------------------------------------
+   Shop listing and filters
+   -------------------------------------------------------------------------- */
+
+.marketplace-banner {
+    padding-block: 22px;
+}
+
+.marketplace-shop {
+    padding-top: 20px;
+}
+
+.shop-filter-layout {
+    display: grid;
+    grid-template-columns: 242px minmax(0, 1fr);
+    align-items: start;
+    gap: 18px;
+}
+
+.shop-filters {
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+}
+
+.shop-filters__title {
+    margin-bottom: 14px;
+    font-size: 1.05rem;
+}
+
+.shop-filters .filter-field {
+    margin-bottom: 16px;
+}
+
+.shop-filters__group {
+    margin: 0 0 18px;
+    padding: 0;
+    border: 0;
+}
+
+.shop-filters__group legend {
+    margin-bottom: 8px;
+    font-weight: 700;
+}
+
+.shop-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.92rem;
+}
+
+.shop-filters .filter-actions {
+    display: grid;
+    gap: 8px;
+}
+
+.shop-toolbar {
+    display: flex;
+    align-items: end;
+    gap: 14px;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--white);
+    box-shadow: var(--shadow-sm);
+}
+
+.shop-toolbar .filter-field {
+    flex: 0 0 210px;
+}
+
+.shop-toolbar .filter-field--grow {
+    flex: 1 1 auto;
+}
+
+.filter-toggle {
+    display: none;
+    padding: 10px 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--purple-soft);
+    color: var(--purple-dark);
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.marketplace-grid {
+    grid-template-columns: repeat(auto-fill, minmax(205px, 1fr));
+    gap: 14px;
+}
+
+.marketplace-card {
+    border-radius: var(--radius-md);
+    box-shadow: none;
+}
+
+.marketplace-card:hover {
+    transform: none;
+}
+
+.marketplace-card .product-card__media {
+    aspect-ratio: 1 / 1;
+    background: var(--white);
+}
+
+.marketplace-card .product-card__image {
+    object-fit: contain;
+    padding: 10px;
+}
+
+.marketplace-card .product-card__body {
+    padding: 12px 14px 14px;
+}
+
+.marketplace-card .product-card__title {
+    font-size: 0.95rem;
+    min-height: 2.7em;
+}
+
+.marketplace-card .product-card__availability {
+    margin: 0 0 8px;
+    color: var(--muted);
+    font-size: 0.78rem;
+}
+
+.marketplace-card .product-card__bottom {
+    align-items: baseline;
+}
+
+.marketplace-card .product-card__price {
+    font-size: 1.16rem;
+}
+
+.marketplace-card .product-card__link {
+    display: none;
+}
+
+.marketplace-card .product-card__add {
+    width: 100%;
+    border-radius: var(--radius-sm);
+}
+
+/* --------------------------------------------------------------------------
+   Product detail, cart and checkout
+   -------------------------------------------------------------------------- */
+
+.marketplace-detail {
+    grid-template-columns: minmax(0, 1.15fr) minmax(310px, 0.85fr);
+    gap: 32px;
+}
+
+.marketplace-detail .product-detail__media {
+    border-radius: var(--radius-lg);
+    background: var(--white);
+}
+
+.marketplace-buy-box {
+    position: sticky;
+    top: 158px;
+    padding: 24px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--white);
+    box-shadow: var(--shadow-sm);
+}
+
+.marketplace-buy-box .product-detail__price {
+    font-size: 2rem;
+}
+
+.marketplace-cart .cart-summary,
+.marketplace-checkout .checkout-aside {
+    position: sticky;
+    top: 158px;
+}
+
+.marketplace-checkout .panel {
+    border-radius: var(--radius-lg);
+}
+
+.checkout-steps {
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+}
+
+/* --------------------------------------------------------------------------
+   Footer
+   -------------------------------------------------------------------------- */
+
+.site-footer {
+    background: var(--ink);
+    color: #d8d2e9;
+}
+
+.site-footer .brand,
+.site-footer .brand__name {
+    color: var(--white);
+}
+
+.site-footer .footer-column__title {
+    color: var(--yellow);
+}
+
+.site-footer a,
+.site-footer .link-button {
+    color: #d8d2e9;
+}
+
+.site-footer a:hover,
+.site-footer .link-button:hover {
+    color: var(--yellow);
+}
+
+.site-footer .footer-bottom {
+    border-top-color: rgba(255, 255, 255, 0.14);
+}
+
+/* --------------------------------------------------------------------------
+   Responsive
+   -------------------------------------------------------------------------- */
+
+@media (min-width: 901px) and (max-width: 1100px) {
+    .marketplace-navbar .nav-toggle {
+        display: none;
+    }
+}
+
+@media (max-width: 1100px) {
+    .marketplace-nav__actions .marketplace-account {
+        display: none;
+    }
+}
+
+@media (max-width: 900px) {
+    .container {
+        padding-inline: 18px;
+    }
+
+    .utility-bar__welcome {
+        display: none;
+    }
+
+    .marketplace-navbar {
+        grid-template-columns: auto 1fr auto;
+        gap: 12px;
+        min-height: 72px;
+    }
+
+    .marketplace-navbar .nav-toggle {
+        display: inline-flex;
+        grid-area: 1 / 1;
+    }
+
+    .marketplace-navbar .brand {
+        grid-area: 1 / 2;
+    }
+
+    .marketplace-nav__actions {
+        grid-area: 1 / 3;
+    }
+
+    .marketplace-search.nav-search {
+        grid-area: 2 / 1 / 3 / 4;
+        margin-bottom: 10px;
+    }
+
+    .category-rail {
+        display: none;
+    }
+
+    .category-rail.is-open {
+        display: block;
+    }
+
+    .category-rail__inner {
+        flex-wrap: wrap;
+        overflow: visible;
+        padding-block: 10px;
+    }
+
+    .marketplace-hero .hero__inner {
+        grid-template-columns: 1fr;
+        gap: 18px;
+    }
+
+    .marketplace-hero .hero__visual {
+        display: none;
+    }
+
+    .shop-filter-layout {
+        grid-template-columns: 1fr;
+    }
+
+    .filter-toggle {
+        display: inline-flex;
+    }
+
+    .shop-toolbar {
+        flex-wrap: wrap;
+    }
+
+    .shop-filters {
+        display: none;
+    }
+
+    .shop-filters.is-open {
+        display: block;
+    }
+
+    .marketplace-detail {
+        grid-template-columns: 1fr;
+    }
+
+    .marketplace-buy-box,
+    .marketplace-cart .cart-summary,
+    .marketplace-checkout .checkout-aside {
+        position: static;
+    }
+}
+
+@media (max-width: 560px) {
+    .utility-bar__links {
+        gap: 12px;
+        font-size: 0.74rem;
+    }
+
+    .marketplace-nav__actions .nav-cart__label,
+    .marketplace-signin {
+        display: none;
+    }
+
+    .shop-toolbar .filter-field {
+        flex: 1 1 100%;
+    }
+
+    .product-rail {
+        grid-auto-columns: minmax(190px, 82%);
+    }
+}

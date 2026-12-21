@@ -1,5 +1,5 @@
 {% load static shop_format %}
-<article class="product-card">
+<article class="product-card marketplace-card">
     <a class="product-card__media" href="{{ product.get_absolute_url }}" aria-label="View {{ product.name }}">
         <img
             class="product-card__image"
@@ -24,6 +24,7 @@
         <h3 class="product-card__title">
             <a href="{{ product.get_absolute_url }}">{{ product.name }}</a>
         </h3>
+        <p class="product-card__availability">{{ product.availability_label }}</p>
         <div class="product-card__bottom">
             <span class="product-card__price">{{ product.price|currency }}</span>
             <a class="product-card__link" href="{{ product.get_absolute_url }}">

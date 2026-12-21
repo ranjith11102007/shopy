@@ -5,7 +5,7 @@
 {% block meta_description %}SHOPY is a modern, colourful multi-category marketplace. Browse real products across every category in one place.{% endblock %}
 
 {% block content %}
-<section class="hero">
+<section class="hero marketplace-hero">
     <div class="container hero__inner">
         <div class="hero__copy">
             <span class="eyebrow"><span class="eyebrow__dot"></span> A marketplace for every part of your life</span>
@@ -151,7 +151,7 @@
         </header>
 
         {% if featured_products %}
-            <div class="product-grid">
+            <div class="product-grid product-rail">
                 {% for product in featured_products %}
                     {% include "products/partials/product_card.html" with product=product %}
                 {% endfor %}
@@ -184,7 +184,7 @@
         </header>
 
         {% if latest_products %}
-            <div class="product-grid">
+            <div class="product-grid product-rail">
                 {% for product in latest_products %}
                     {% include "products/partials/product_card.html" with product=product %}
                 {% endfor %}

@@ -16,7 +16,7 @@
             </ol>
         </nav>
 
-        <div class="product-detail">
+        <div class="product-detail marketplace-detail">
             <div class="product-detail__media">
                 <img
                     class="product-detail__image"
@@ -31,7 +31,7 @@
                 {% endif %}
             </div>
 
-            <div class="product-detail__info">
+            <div class="product-detail__info marketplace-buy-box">
                 <a class="category-chip" href="{% url 'products:product_list' %}?category={{ product.category.slug }}">
                     {{ product.category.name }}
                 </a>

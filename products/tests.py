@@ -389,6 +389,38 @@ class CatalogueViewTests(TestCase):
         self.assertTrue(response.context["category_not_found"])
         self.assertContains(response, "could not find that category")
 
+    def test_price_band_filters_products(self):
+        response = self.client.get(
+            reverse("products:product_list"),
+            {"price": "1000_2000"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, self.laptop.name)
+        self.assertNotContains(response, self.phone.name)
+        self.assertNotContains(response, self.shirt.name)
+        self.assertEqual(response.context["price_band"], "1000_2000")
+
+    def test_invalid_price_band_is_ignored(self):
+        response = self.client.get(
+            reverse("products:product_list"),
+            {"price": "not-a-band"},
+        )
+
+        self.assertEqual(response.context["price_band"], "")
+        self.assertEqual(response.context["total_results"], 3)
+
+    def test_in_stock_filter_hides_sold_out_products(self):
+        response = self.client.get(
+            reverse("products:product_list"),
+            {"in_stock": "1"},
+        )
+
+        self.assertContains(response, self.phone.name)
+        self.assertContains(response, self.laptop.name)
+        self.assertNotContains(response, self.shirt.name)
+        self.assertTrue(response.context["in_stock_only"])
+
     def test_product_search_is_case_insensitive(self):
         response = self.client.get(
             reverse("products:product_list"),
