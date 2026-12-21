@@ -69,6 +69,7 @@ payment tests mock the gateway; no real card data is ever handled or stored.
 - Light / Dark / System theme switch saved in the browser (default: System)
 - Hero promo slider built only from real in-stock featured products
 - Product image lightbox and a sticky mobile "Add to cart" bar
+- Quick view modal on product cards using real catalogue data
 - Mobile bottom navigation bar and a back-to-top button
 - Skeleton image loading, improved empty states and stronger focus/tap targets
 - Compact grid listings with a sidebar filter panel and sticky filter toolbar

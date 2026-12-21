@@ -216,6 +216,93 @@
         });
     }
 
+    /* Quick view modal — populated from real product-card data. */
+    var quickView = document.querySelector("[data-quick-view-modal]");
+    if (quickView) {
+        var qv = {
+            image: quickView.querySelector("[data-quick-view-image]"),
+            category: quickView.querySelector("[data-quick-view-category]"),
+            name: quickView.querySelector("[data-quick-view-name]"),
+            availability: quickView.querySelector("[data-quick-view-availability]"),
+            price: quickView.querySelector("[data-quick-view-price]"),
+            description: quickView.querySelector("[data-quick-view-description]"),
+            details: quickView.querySelector("[data-quick-view-details]"),
+            form: quickView.querySelector("[data-quick-view-form]"),
+            next: quickView.querySelector("[data-quick-view-next]"),
+            soldOut: quickView.querySelector("[data-quick-view-sold-out]")
+        };
+        var qvClose = quickView.querySelector(".quick-view__close");
+        var qvPreviousFocus = null;
+
+        var closeQuickView = function () {
+            quickView.hidden = true;
+            document.body.style.overflow = "";
+            if (qvPreviousFocus && typeof qvPreviousFocus.focus === "function") {
+                qvPreviousFocus.focus();
+            }
+        };
+
+        document.querySelectorAll("[data-quick-view]").forEach(function (button) {
+            button.addEventListener("click", function () {
+                qvPreviousFocus = button;
+
+                var name = button.getAttribute("data-name") || "";
+                var image = button.getAttribute("data-image") || "";
+                var inStock = button.getAttribute("data-in-stock") === "1";
+
+                if (qv.image) {
+                    qv.image.src = image;
+                    qv.image.alt = name;
+                }
+                if (qv.category) {
+                    qv.category.textContent = button.getAttribute("data-category") || "";
+                    qv.category.href = button.getAttribute("data-category-url") || "#";
+                }
+                if (qv.name) {
+                    qv.name.textContent = name;
+                }
+                if (qv.availability) {
+                    qv.availability.textContent = button.getAttribute("data-availability") || "";
+                }
+                if (qv.price) {
+                    qv.price.textContent = button.getAttribute("data-price") || "";
+                }
+                if (qv.description) {
+                    qv.description.textContent = button.getAttribute("data-description") || "";
+                }
+                if (qv.details) {
+                    qv.details.href = button.getAttribute("data-url") || "#";
+                }
+                if (qv.form) {
+                    qv.form.action = button.getAttribute("data-cart-url") || "#";
+                    qv.form.hidden = !inStock;
+                }
+                if (qv.next) {
+                    qv.next.value = button.getAttribute("data-next") || "";
+                }
+                if (qv.soldOut) {
+                    qv.soldOut.hidden = inStock;
+                }
+
+                quickView.hidden = false;
+                document.body.style.overflow = "hidden";
+                if (qvClose) {
+                    qvClose.focus();
+                }
+            });
+        });
+
+        quickView.querySelectorAll("[data-quick-view-close]").forEach(function (element) {
+            element.addEventListener("click", closeQuickView);
+        });
+
+        document.addEventListener("keydown", function (event) {
+            if (event.key === "Escape" && !quickView.hidden) {
+                closeQuickView();
+            }
+        });
+    }
+
     /* Lightweight skeleton state while product images load. */
     document.querySelectorAll(
         ".product-card__media, .product-detail__media, .cart-item__media, .promo-slide__media"

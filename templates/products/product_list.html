@@ -20,151 +20,157 @@
 </section>
 
 <section class="section section--tight marketplace-shop">
-    <div class="container">
-        <form class="shop-filter-form" method="get" action="{% url 'products:product_list' %}" role="search">
-            <div class="shop-filter-layout">
-                <aside class="shop-filters" id="shop-filters" aria-label="Product filters">
-                    <h2 class="shop-filters__title">Filters</h2>
+    <div class="container shop-page-layout">
+        <aside class="shop-filters" id="shop-filters" aria-label="Product filters">
+            <h2 class="shop-filters__title">Filters</h2>
 
-                    <div class="filter-field">
-                        <label for="shop-category">Category</label>
-                        <select class="form-input" id="shop-category" name="category">
-                            <option value="">All categories</option>
-                            {% for category in categories %}
-                                <option value="{{ category.slug }}" {% if selected_category and category.pk == selected_category.pk %}selected{% endif %}>
-                                    {{ category.name }} ({{ category.active_product_count }})
-                                </option>
-                            {% endfor %}
-                        </select>
-                    </div>
+            <div class="filter-field">
+                <label for="shop-category">Category</label>
+                <select class="form-input" id="shop-category" name="category" form="shop-filter-form">
+                    <option value="">All categories</option>
+                    {% for category in categories %}
+                        <option value="{{ category.slug }}" {% if selected_category and category.pk == selected_category.pk %}selected{% endif %}>
+                            {{ category.name }} ({{ category.active_product_count }})
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
 
-                    <div class="filter-field">
-                        <label for="shop-price">Price band</label>
-                        <select class="form-input" id="shop-price" name="price">
-                            {% for value, label in price_band_choices %}
-                                <option value="{{ value }}" {% if price_band == value %}selected{% endif %}>{{ label }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
+            <div class="filter-field">
+                <label for="shop-price">Price band</label>
+                <select class="form-input" id="shop-price" name="price" form="shop-filter-form">
+                    {% for value, label in price_band_choices %}
+                        <option value="{{ value }}" {% if price_band == value %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
 
-                    <div class="filter-field">
-                        <label for="shop-min-price">Custom price range</label>
-                        <div class="price-range">
-                            <input
-                                class="form-input"
-                                id="shop-min-price"
-                                type="number"
-                                name="min_price"
-                                value="{{ min_price }}"
-                                placeholder="Min"
-                                min="0"
-                                step="1"
-                                inputmode="decimal"
-                                aria-label="Minimum price"
-                            >
-                            <span class="price-range__dash" aria-hidden="true">&ndash;</span>
-                            <input
-                                class="form-input"
-                                id="shop-max-price"
-                                type="number"
-                                name="max_price"
-                                value="{{ max_price }}"
-                                placeholder="Max"
-                                min="0"
-                                step="1"
-                                inputmode="decimal"
-                                aria-label="Maximum price"
-                            >
-                        </div>
-                    </div>
-
-                    <fieldset class="shop-filters__group">
-                        <legend>Availability</legend>
-                        <label class="shop-check">
-                            <input type="checkbox" name="in_stock" value="1" {% if in_stock_only %}checked{% endif %}>
-                            In stock only
-                        </label>
-                    </fieldset>
-
-                    <div class="filter-actions">
-                        <button class="btn btn--primary" type="submit">Apply filters</button>
-                        {% if has_filters %}
-                            <a class="btn btn--ghost" href="{% url 'products:product_list' %}">Clear</a>
-                        {% endif %}
-                    </div>
-                </aside>
-
-                <div class="shop-toolbar">
-                    <button class="filter-toggle" type="button" data-filter-toggle aria-expanded="false" aria-controls="shop-filters">Filters</button>
-                    <div class="filter-field filter-field--grow">
-                        <label for="shop-search">Search products</label>
-                        <input
-                            class="form-input"
-                            id="shop-search"
-                            type="search"
-                            name="q"
-                            value="{{ query }}"
-                            placeholder="Search by product name"
-                            autocomplete="off"
-                        >
-                    </div>
-
-                    <div class="filter-field">
-                        <label for="shop-sort">Sort by</label>
-                        <select class="form-input" id="shop-sort" name="sort">
-                            {% for value, label in sort_labels.items %}
-                                <option value="{{ value }}" {% if sort == value %}selected{% endif %}>{{ label }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
+            <div class="filter-field">
+                <label for="shop-min-price">Custom price range</label>
+                <div class="price-range">
+                    <input
+                        class="form-input"
+                        id="shop-min-price"
+                        type="number"
+                        name="min_price"
+                        value="{{ min_price }}"
+                        placeholder="Min"
+                        min="0"
+                        step="1"
+                        inputmode="decimal"
+                        aria-label="Minimum price"
+                        form="shop-filter-form"
+                    >
+                    <span class="price-range__dash" aria-hidden="true">&ndash;</span>
+                    <input
+                        class="form-input"
+                        id="shop-max-price"
+                        type="number"
+                        name="max_price"
+                        value="{{ max_price }}"
+                        placeholder="Max"
+                        min="0"
+                        step="1"
+                        inputmode="decimal"
+                        aria-label="Maximum price"
+                        form="shop-filter-form"
+                    >
                 </div>
             </div>
-        </form>
 
-        {% if category_not_found %}
-            <div class="filter-alert" role="alert">
-                We could not find that category. Showing no products.
-                <a href="{% url 'products:product_list' %}">View all products</a>.
+            <fieldset class="shop-filters__group">
+                <legend>Availability</legend>
+                <label class="shop-check">
+                    <input
+                        type="checkbox"
+                        name="in_stock"
+                        value="1"
+                        form="shop-filter-form"
+                        {% if in_stock_only %}checked{% endif %}
+                    >
+                    In stock only
+                </label>
+            </fieldset>
+
+            <div class="filter-actions">
+                <button class="btn btn--primary" type="submit" form="shop-filter-form">Apply filters</button>
+                {% if has_filters %}
+                    <a class="btn btn--ghost" href="{% url 'products:product_list' %}">Clear</a>
+                {% endif %}
             </div>
-        {% endif %}
+        </aside>
 
-        <h2 class="sr-only">Catalogue results</h2>
-        <div class="results-header">
-            <p>
-                <strong>{{ total_results }}</strong> product{{ total_results|pluralize }} found
-                {% if query %}for &ldquo;{{ query }}&rdquo;{% endif %}
-                {% if selected_category %}in <strong>{{ selected_category.name }}</strong>{% endif %}
-            </p>
-            {% if selected_category and selected_category.description %}
-                <p class="results-header__category">{{ selected_category.description }}</p>
+        <div class="shop-main">
+            <form class="shop-toolbar" id="shop-filter-form" method="get" action="{% url 'products:product_list' %}" role="search">
+                <button class="filter-toggle" type="button" data-filter-toggle aria-expanded="false" aria-controls="shop-filters">Filters</button>
+                <div class="filter-field filter-field--grow">
+                    <label for="shop-search">Search products</label>
+                    <input
+                        class="form-input"
+                        id="shop-search"
+                        type="search"
+                        name="q"
+                        value="{{ query }}"
+                        placeholder="Search by product name"
+                        autocomplete="off"
+                    >
+                </div>
+
+                <div class="filter-field">
+                    <label for="shop-sort">Sort by</label>
+                    <select class="form-input" id="shop-sort" name="sort">
+                        {% for value, label in sort_labels.items %}
+                            <option value="{{ value }}" {% if sort == value %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </form>
+
+            {% if category_not_found %}
+                <div class="filter-alert" role="alert">
+                    We could not find that category. Showing no products.
+                    <a href="{% url 'products:product_list' %}">View all products</a>.
+                </div>
+            {% endif %}
+
+            <h2 class="sr-only">Catalogue results</h2>
+            <div class="results-header">
+                <p>
+                    <strong>{{ total_results }}</strong> product{{ total_results|pluralize }} found
+                    {% if query %}for &ldquo;{{ query }}&rdquo;{% endif %}
+                    {% if selected_category %}in <strong>{{ selected_category.name }}</strong>{% endif %}
+                </p>
+                {% if selected_category and selected_category.description %}
+                    <p class="results-header__category">{{ selected_category.description }}</p>
+                {% endif %}
+            </div>
+
+            {% if active_filters %}
+                <div class="active-filters" aria-label="Active filters">
+                    {% for chip in active_filters %}
+                        <a class="filter-chip" href="{{ chip.remove_url }}" aria-label="Remove {{ chip.label }} filter: {{ chip.value }}">
+                            <span class="filter-chip__label">{{ chip.label }}: {{ chip.value }}</span>
+                            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                                <path d="M6 6l12 12M18 6L6 18"/>
+                            </svg>
+                        </a>
+                    {% endfor %}
+                    <a class="active-filters__clear" href="{% url 'products:product_list' %}">Clear all</a>
+                </div>
+            {% endif %}
+
+            {% if products %}
+                <div class="product-grid marketplace-grid">
+                    {% for product in products %}
+                        {% include "products/partials/product_card.html" with product=product %}
+                    {% endfor %}
+                </div>
+
+                {% include "products/partials/pagination.html" %}
+            {% else %}
+                {% include "products/partials/empty_state.html" %}
             {% endif %}
         </div>
-
-        {% if active_filters %}
-            <div class="active-filters" aria-label="Active filters">
-                {% for chip in active_filters %}
-                    <a class="filter-chip" href="{{ chip.remove_url }}" aria-label="Remove {{ chip.label }} filter: {{ chip.value }}">
-                        <span class="filter-chip__label">{{ chip.label }}: {{ chip.value }}</span>
-                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                            <path d="M6 6l12 12M18 6L6 18"/>
-                        </svg>
-                    </a>
-                {% endfor %}
-                <a class="active-filters__clear" href="{% url 'products:product_list' %}">Clear all</a>
-            </div>
-        {% endif %}
-
-        {% if products %}
-            <div class="product-grid marketplace-grid">
-                {% for product in products %}
-                    {% include "products/partials/product_card.html" with product=product %}
-                {% endfor %}
-            </div>
-
-            {% include "products/partials/pagination.html" %}
-        {% else %}
-            {% include "products/partials/empty_state.html" %}
-        {% endif %}
     </div>
 </section>
 {% endblock %}

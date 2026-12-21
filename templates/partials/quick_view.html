@@ -1,0 +1,35 @@
+<div class="quick-view" data-quick-view-modal hidden role="dialog" aria-modal="true" aria-labelledby="quick-view-title">
+    <div class="quick-view__backdrop" data-quick-view-close aria-hidden="true"></div>
+    <div class="quick-view__panel">
+        <button class="quick-view__close" type="button" data-quick-view-close aria-label="Close quick view">&times;</button>
+        <div class="quick-view__layout">
+            <div class="quick-view__media">
+                <img src="" alt="" data-quick-view-image loading="lazy">
+            </div>
+            <div class="quick-view__body">
+                <a class="quick-view__category" href="#" data-quick-view-category></a>
+                <h2 class="quick-view__title" id="quick-view-title" data-quick-view-name></h2>
+                <p class="quick-view__availability" data-quick-view-availability></p>
+                <p class="quick-view__price" data-quick-view-price></p>
+                <p class="quick-view__description" data-quick-view-description></p>
+
+                <div class="quick-view__actions">
+                    <form class="quick-view__cart" method="post" action="#" data-quick-view-form>
+                        {% csrf_token %}
+                        <input type="hidden" name="quantity" value="1">
+                        <input type="hidden" name="next" value="" data-quick-view-next>
+                        <button class="btn btn--primary" type="submit" data-quick-view-add>
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M6 7h12l-1 13H7z"/>
+                                <path d="M9 7V5a3 3 0 0 1 6 0v2"/>
+                            </svg>
+                            Add to cart
+                        </button>
+                    </form>
+                    <a class="btn btn--ghost" href="#" data-quick-view-details>View details</a>
+                </div>
+                <p class="quick-view__sold-out" data-quick-view-sold-out hidden>Currently out of stock</p>
+            </div>
+        </div>
+    </div>
+</div>

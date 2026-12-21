@@ -27,13 +27,34 @@
         <p class="product-card__availability">{{ product.availability_label }}</p>
         <div class="product-card__bottom">
             <span class="product-card__price">{{ product.price|currency }}</span>
-            <a class="product-card__link" href="{{ product.get_absolute_url }}">
-                View details
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M5 12h14"/>
-                    <path d="M13 6l6 6-6 6"/>
-                </svg>
-            </a>
+            <div class="product-card__actions">
+                <button
+                    class="product-card__quick-view"
+                    type="button"
+                    data-quick-view
+                    data-name="{{ product.name }}"
+                    data-price="{{ product.price|currency }}"
+                    data-image="{{ product.image_url }}"
+                    data-category="{{ product.category.name }}"
+                    data-category-url="{% url 'products:product_list' %}?category={{ product.category.slug }}"
+                    data-description="{{ product.description|truncatechars:180 }}"
+                    data-url="{{ product.get_absolute_url }}"
+                    data-cart-url="{% url 'cart:add' product.pk %}"
+                    data-next="{{ request.get_full_path }}"
+                    data-availability="{{ product.availability_label }}"
+                    data-in-stock="{% if product.in_stock %}1{% else %}0{% endif %}"
+                    aria-label="Quick view {{ product.name }}"
+                >
+                    Quick view
+                </button>
+                <a class="product-card__link" href="{{ product.get_absolute_url }}">
+                    View details
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M5 12h14"/>
+                        <path d="M13 6l6 6-6 6"/>
+                    </svg>
+                </a>
+            </div>
         </div>
         {% if product.in_stock %}
             <form class="product-card__cart" method="post" action="{% url 'cart:add' product.pk %}">

@@ -474,6 +474,33 @@ class CatalogueViewTests(TestCase):
         self.assertNotIn("min_price=", price_chip["remove_url"])
         self.assertContains(response, "Clear all")
 
+    def test_results_render_under_toolbar_beside_filters(self):
+        response = self.client.get(reverse("products:product_list"))
+        content = response.content.decode()
+
+        self.assertContains(response, 'class="container shop-page-layout"')
+        self.assertContains(response, 'class="shop-main"')
+        self.assertContains(response, 'id="shop-filter-form"')
+        self.assertContains(response, 'form="shop-filter-form"')
+        self.assertNotContains(response, "shop-filter-layout")
+
+        toolbar_position = content.index('id="shop-filter-form"')
+        results_position = content.index("Catalogue results")
+        self.assertLess(toolbar_position, results_position)
+
+    def test_product_cards_expose_quick_view_data(self):
+        response = self.client.get(reverse("products:product_list"))
+
+        self.assertContains(response, "data-quick-view-modal")
+        self.assertContains(response, 'data-name="%s"' % self.phone.name)
+        self.assertContains(response, 'data-in-stock="1"')
+        self.assertContains(response, 'data-in-stock="0"')
+        self.assertContains(
+            response,
+            'data-cart-url="%s"' % reverse("cart:add", args=[self.phone.pk]),
+        )
+        self.assertContains(response, "Quick view")
+
     def test_in_stock_filter_hides_sold_out_products(self):
         response = self.client.get(
             reverse("products:product_list"),

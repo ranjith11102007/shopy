@@ -294,11 +294,21 @@
     padding-top: 20px;
 }
 
-.shop-filter-layout {
+.shop-page-layout {
     display: grid;
     grid-template-columns: 242px minmax(0, 1fr);
     align-items: start;
     gap: 18px;
+}
+
+/* The sidebar keeps its own height; results sit directly under the toolbar in
+   the right column instead of being pushed down by the filter panel. */
+.shop-main {
+    min-width: 0;
+}
+
+.shop-main .results-header {
+    margin-top: 14px;
 }
 
 .shop-filters {
@@ -382,6 +392,33 @@
 
 .marketplace-card:hover {
     transform: none;
+}
+
+.product-card__bottom {
+    flex-wrap: wrap;
+}
+
+.product-card__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+}
+
+.product-card__quick-view {
+    padding: 4px 0;
+    border: 0;
+    background: transparent;
+    color: var(--purple-dark);
+    font-size: 0.8rem;
+    font-weight: 800;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+.product-card__quick-view:hover {
+    color: var(--purple);
 }
 
 .marketplace-card .product-card__media {
@@ -579,8 +616,12 @@
         display: none;
     }
 
-    .shop-filter-layout {
+    .shop-page-layout {
         grid-template-columns: 1fr;
+    }
+
+    .shop-main .results-header {
+        margin-top: 10px;
     }
 
     .filter-toggle {
@@ -1039,6 +1080,150 @@
 }
 
 /* --------------------------------------------------------------------------
+   Quick view modal (real catalogue data only)
+   -------------------------------------------------------------------------- */
+
+.quick-view[hidden] {
+    display: none;
+}
+
+.quick-view {
+    position: fixed;
+    inset: 0;
+    z-index: 380;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(12, 9, 22, 0.82);
+    backdrop-filter: blur(6px);
+}
+
+.quick-view__backdrop {
+    position: absolute;
+    inset: 0;
+}
+
+.quick-view__panel {
+    position: relative;
+    width: min(820px, 96vw);
+    max-height: 92vh;
+    overflow: auto;
+    border-radius: var(--radius-lg);
+    background: var(--white);
+    box-shadow: var(--shadow-lg);
+}
+
+.quick-view__close {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--yellow);
+    color: var(--ink);
+    font-size: 1.6rem;
+    line-height: 1;
+    cursor: pointer;
+    box-shadow: var(--shadow-sm);
+}
+
+.quick-view__layout {
+    display: grid;
+    grid-template-columns: minmax(0, 42%) minmax(0, 1fr);
+    gap: 24px;
+    padding: 28px;
+}
+
+.quick-view__media {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
+    border-radius: var(--radius-md);
+    background: var(--surface);
+}
+
+.quick-view__media img {
+    width: 100%;
+    height: 100%;
+    padding: 12px;
+    object-fit: contain;
+}
+
+.quick-view__body {
+    min-width: 0;
+}
+
+.quick-view__category {
+    color: var(--purple);
+    font-size: 0.74rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-decoration: none;
+    text-transform: uppercase;
+}
+
+.quick-view__category:hover {
+    text-decoration: underline;
+}
+
+.quick-view__title {
+    margin: 8px 0 6px;
+    font-size: 1.45rem;
+    line-height: 1.25;
+}
+
+.quick-view__availability {
+    margin: 0 0 14px;
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+
+.quick-view__price {
+    margin: 0 0 16px;
+    color: var(--purple-dark);
+    font-size: 1.6rem;
+    font-weight: 900;
+}
+
+.quick-view__description {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+    line-height: 1.65;
+}
+
+.quick-view__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 22px;
+}
+
+.quick-view__cart[hidden],
+.quick-view__sold-out[hidden] {
+    display: none;
+}
+
+.quick-view__sold-out {
+    margin: 18px 0 0;
+    padding: 12px 14px;
+    border-radius: var(--radius-sm);
+    background: var(--danger-soft);
+    color: var(--danger);
+    font-weight: 700;
+}
+
+/* --------------------------------------------------------------------------
    Shop filters: price range, chips and clear all
    -------------------------------------------------------------------------- */
 
@@ -1274,6 +1459,7 @@ html {
     .back-to-top,
     .promo-slider__arrow,
     .lightbox__close,
+    .quick-view__close,
     .filter-toggle {
         min-width: 44px;
         min-height: 44px;
@@ -1411,6 +1597,25 @@ html {
     .lightbox__close {
         top: -6px;
         right: -6px;
+    }
+
+    .quick-view {
+        padding: 12px;
+    }
+
+    .quick-view__layout {
+        grid-template-columns: 1fr;
+        gap: 16px;
+        padding: 22px 18px 18px;
+    }
+
+    .quick-view__media {
+        aspect-ratio: 16 / 9;
+    }
+
+    .quick-view__close {
+        top: 8px;
+        right: 8px;
     }
 }
 

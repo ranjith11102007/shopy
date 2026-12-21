@@ -51,7 +51,8 @@ html[data-theme="dark"] :is(
     .filter-bar, .form-input, .empty-state__icon, .pagination__arrow,
     .pagination__page, .cart-item, .cart-summary, .order-card,
     .order-summary, .checkout-aside, .checkout-steps, .nav-toggle,
-    .mega-menu__panel, .lightbox__panel, .mobile-bar, .back-to-top,
+    .mega-menu__panel, .lightbox__panel, .quick-view__panel,
+    .quick-view__media, .mobile-bar, .back-to-top,
     .filter-chip, .slider-card, .status-timeline, .sticky-buy-bar,
     .skeleton
 ) {
@@ -97,9 +98,15 @@ html[data-theme="dark"] :is(
     .pagination__page, .form-input, .nav-search__input,
     .marketplace-account strong, .category-rail__link, .btn--ghost,
     .detail-list dd, .order-card__number, .checkout-total,
-    .filter-chip, .slider-card__price, .lightbox__caption
+    .filter-chip, .slider-card__price, .lightbox__caption,
+    .quick-view__title
 ) {
     color: var(--dark-text);
+}
+
+/* Brand-coloured links need the lighter purple on dark surfaces. */
+html[data-theme="dark"] .quick-view__category {
+    color: var(--purple-dark);
 }
 
 html[data-theme="dark"] :is(
@@ -110,7 +117,8 @@ html[data-theme="dark"] :is(
     .auth-card__switch, .page-heading p, .detail-list dt, .panel--accent p,
     .error-layout p, .marketplace-card .product-card__availability,
     .marketplace-account__label, .filter-chip__label,
-    .slider-card__meta, .status-timeline__note, .sticky-buy-bar__price
+    .slider-card__meta, .status-timeline__note, .sticky-buy-bar__price,
+    .quick-view__availability, .quick-view__description
 ) {
     color: var(--dark-muted);
 }
