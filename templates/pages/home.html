@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static shop_format %}
 
 {% block title %}SHOPY — Your World. Your Shopping.{% endblock %}
 {% block meta_description %}SHOPY is a modern, colourful multi-category marketplace. Browse real products across every category in one place.{% endblock %}
@@ -47,26 +47,63 @@
             <div class="hero-orbit hero-orbit--one"></div>
             <div class="hero-orbit hero-orbit--two"></div>
 
-            <div class="hero-showcase">
-                <div class="hero-showcase__top">
-                    <span class="hero-showcase__eyebrow">Multi-category marketplace</span>
-                    <span class="hero-showcase__dot"></span>
-                </div>
-                <div class="hero-showcase__icon">
-                    <svg viewBox="0 0 64 64" width="58" height="58" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M16 22h32l-3 32H19z"/>
-                        <path d="M24 22v-4a8 8 0 0 1 16 0v4"/>
-                        <path d="M26 40c2 2 4 3 6 3s4-1 6-3"/>
-                    </svg>
-                </div>
-                <p class="hero-showcase__title">Everything you love,<br>in one colourful place.</p>
-                <div class="hero-showcase__chips">
-                    {% for category in categories|slice:":4" %}
-                        <span>{{ category.name }}</span>
-                    {% empty %}
-                        <span>New categories coming soon</span>
-                    {% endfor %}
-                </div>
+            <div class="promo-slider" data-promo-slider aria-roledescription="carousel" aria-label="Featured products">
+                {% if featured_products %}
+                    <div class="promo-slider__track" data-promo-track>
+                        {% for product in featured_products %}
+                            <article class="promo-slide{% if forloop.first %} is-active{% endif %}" data-promo-slide aria-hidden="{% if forloop.first %}false{% else %}true{% endif %}">
+                                <a class="promo-slide__media" href="{{ product.get_absolute_url }}" tabindex="{% if forloop.first %}0{% else %}-1{% endif %}">
+                                    <img
+                                        src="{{ product.image_url }}"
+                                        alt="{{ product.name }}"
+                                        loading="{% if forloop.first %}eager{% else %}lazy{% endif %}"
+                                        onerror="this.onerror=null;this.src='{% static 'img/product-placeholder.svg' %}';"
+                                    >
+                                </a>
+                                <div class="promo-slide__body">
+                                    <a class="promo-slide__category" href="{% url 'products:product_list' %}?category={{ product.category.slug }}" tabindex="{% if forloop.first %}0{% else %}-1{% endif %}">
+                                        {{ product.category.name }}
+                                    </a>
+                                    <h2 class="promo-slide__title">
+                                        <a href="{{ product.get_absolute_url }}" tabindex="{% if forloop.first %}0{% else %}-1{% endif %}">{{ product.name }}</a>
+                                    </h2>
+                                    <p class="promo-slide__meta">{{ product.availability_label }}</p>
+                                    <div class="promo-slide__footer">
+                                        <span class="promo-slide__price">{{ product.price|currency }}</span>
+                                        <a class="btn btn--primary btn--small" href="{{ product.get_absolute_url }}" tabindex="{% if forloop.first %}0{% else %}-1{% endif %}">View product</a>
+                                    </div>
+                                </div>
+                            </article>
+                        {% endfor %}
+                    </div>
+                    {% if featured_products|length > 1 %}
+                        <div class="promo-slider__controls">
+                            <button class="promo-slider__arrow" type="button" data-promo-prev aria-label="Previous featured product">
+                                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M19 12H5"/><path d="M11 6l-6 6 6 6"/>
+                                </svg>
+                            </button>
+                            <div class="promo-slider__dots" data-promo-dots></div>
+                            <button class="promo-slider__arrow" type="button" data-promo-next aria-label="Next featured product">
+                                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M5 12h14"/><path d="M13 6l6 6-6 6"/>
+                                </svg>
+                            </button>
+                        </div>
+                    {% endif %}
+                {% else %}
+                    <div class="promo-fallback">
+                        <h2>Your catalogue, your way.</h2>
+                        <p>Featured products will appear here as soon as active listings are added.</p>
+                        <div class="hero-showcase__chips">
+                            {% for category in categories|slice:":4" %}
+                                <span>{{ category.name }}</span>
+                            {% empty %}
+                                <span>New categories coming soon</span>
+                            {% endfor %}
+                        </div>
+                    </div>
+                {% endif %}
             </div>
 
             <div class="float-card float-card--secure">

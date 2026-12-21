@@ -1,0 +1,178 @@
+/* ==========================================================================
+   SHOPY — Dark theme layer.
+   Loaded after main.css and marketplace.css. Light theme is untouched: the
+   browser only applies these rules when <html data-theme="dark"> is set.
+   --white and --ink deliberately keep their original values so that white
+   text on brand backgrounds (buttons, CTA, footer) stays readable.
+   ========================================================================== */
+
+html[data-theme="dark"] {
+    color-scheme: dark;
+
+    --surface: #191628;
+    --line: #342d4a;
+    --muted: #aaa3c2;
+    --purple-soft: #2c2350;
+    --purple-dark: #a98bff;
+    --coral-soft: #3a2024;
+    --yellow-soft: #332b13;
+    --cyan-soft: #12323a;
+    --success: #4ad9a5;
+    --success-soft: #12352a;
+    --danger: #ff8a80;
+    --danger-soft: #3a1a18;
+    --shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.35);
+    --shadow-md: 0 18px 45px rgba(0, 0, 0, 0.5);
+    --shadow-lg: 0 30px 70px rgba(0, 0, 0, 0.6);
+
+    --dark-bg: #0f0d18;
+    --dark-card: #1a1729;
+    --dark-card-alt: #221d34;
+    --dark-input: #231f36;
+    --dark-text: #f1edfa;
+    --dark-border: #342d4a;
+    --dark-soft-border: #443a60;
+}
+
+html[data-theme="dark"] body {
+    background: var(--dark-bg);
+    color: var(--dark-text);
+}
+
+/* Page and section backgrounds that previously leaned on white/very light
+   gradients. -------------------------------------------------------------- */
+html[data-theme="dark"] :is(
+    .marketplace-header, .category-rail, .nav-search:focus-within,
+    .marketplace-search.nav-search, .marketplace-search .nav-search__input,
+    .marketplace-hero .brand-strip, .shop-toolbar, .shop-filters,
+    .marketplace-card .product-card__media,
+    .marketplace-detail .product-detail__media, .marketplace-buy-box,
+    .product-card, .category-card, .feature-card, .panel, .auth-card,
+    .filter-bar, .form-input, .empty-state__icon, .pagination__arrow,
+    .pagination__page, .cart-item, .cart-summary, .order-card,
+    .order-summary, .checkout-aside, .checkout-steps, .nav-toggle,
+    .mega-menu__panel, .lightbox__panel, .mobile-bar, .back-to-top,
+    .filter-chip, .slider-card, .status-timeline, .sticky-buy-bar,
+    .skeleton
+) {
+    background-color: var(--dark-card);
+    border-color: var(--dark-border);
+    color: var(--dark-text);
+}
+
+html[data-theme="dark"] :is(
+    .hero, .marketplace-hero, .page-banner, .product-detail-section,
+    .section--tinted, .section--surface, .page-auth, .account-section
+) {
+    background-color: var(--dark-bg);
+    color: var(--dark-text);
+}
+
+html[data-theme="dark"] :is(
+    .hero, .marketplace-hero, .page-banner, .product-detail-section,
+    .panel--accent, .empty-state
+) {
+    background-image: radial-gradient(
+        circle at 85% 15%,
+        rgba(108, 60, 233, 0.16),
+        transparent 40%
+    );
+}
+
+html[data-theme="dark"] :is(.utility-bar, .site-footer) {
+    background: #0b0912;
+    color: #d8d2e9;
+}
+
+html[data-theme="dark"] .site-footer .brand,
+html[data-theme="dark"] .site-footer .brand__name {
+    color: #ffffff;
+}
+
+/* Text that was explicitly dark now needs a light colour in dark mode. ----- */
+html[data-theme="dark"] :is(
+    .brand, .site-nav__link, .category-card,
+    .breadcrumb li[aria-current="page"], .results-header strong,
+    .product-card__title a, .product-card__price, .pagination__arrow,
+    .pagination__page, .form-input, .nav-search__input,
+    .marketplace-account strong, .category-rail__link, .btn--ghost,
+    .detail-list dd, .order-card__number, .checkout-total,
+    .filter-chip, .slider-card__price, .lightbox__caption
+) {
+    color: var(--dark-text);
+}
+
+html[data-theme="dark"] :is(
+    .hero__lead, .category-card p, .feature-card p, .page-banner p,
+    .breadcrumb, .breadcrumb a, .filter-field label, .results-header,
+    .empty-state p, .product-detail__added, .product-detail__description,
+    .pagination__ellipsis, .form-help, .auth-card__header p,
+    .auth-card__switch, .page-heading p, .detail-list dt, .panel--accent p,
+    .error-layout p, .marketplace-card .product-card__availability,
+    .marketplace-account__label, .filter-chip__label,
+    .slider-card__meta, .status-timeline__note, .sticky-buy-bar__price
+) {
+    color: var(--dark-muted);
+}
+
+html[data-theme="dark"] :is(
+    .btn--primary:hover, .nav-search__button:hover, .category-rail__all:hover,
+    .product-card__add:hover
+) {
+    background: #7d4bff;
+    border-color: #7d4bff;
+}
+
+html[data-theme="dark"] .btn--light {
+    color: #5a2bd8;
+}
+
+html[data-theme="dark"] .form-input {
+    background: var(--dark-input);
+}
+
+html[data-theme="dark"] .form-input::placeholder,
+html[data-theme="dark"] .nav-search__input::placeholder {
+    color: #8b83a6;
+}
+
+html[data-theme="dark"] .form-input:hover {
+    border-color: var(--dark-soft-border);
+}
+
+html[data-theme="dark"] :is(
+    .product-card:hover, .product-card:focus-within, .panel:hover,
+    .order-card:hover, .cart-item:hover
+) {
+    border-color: var(--dark-soft-border);
+}
+
+html[data-theme="dark"] :is(
+    .product-facts, .checkout-steps, .payment-attempt, .detail-list__row,
+    .order-review__item, .filter-divider
+) {
+    border-color: var(--dark-border);
+}
+
+html[data-theme="dark"] ::selection {
+    background: #7d4bff;
+    color: #ffffff;
+}
+
+/* Native controls and focus rings stay visible on dark surfaces. ----------- */
+html[data-theme="dark"] :focus-visible {
+    outline-color: rgba(169, 139, 255, 0.85);
+}
+
+html[data-theme="dark"] .theme-switch {
+    background: rgba(255, 255, 255, 0.1);
+}
+
+html[data-theme="dark"] .theme-switch button {
+    color: #e9e4f5;
+}
+
+html[data-theme="dark"] .theme-switch button.is-active {
+    background: var(--yellow);
+    color: var(--ink);
+}

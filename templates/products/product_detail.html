@@ -17,7 +17,14 @@
         </nav>
 
         <div class="product-detail marketplace-detail">
-            <div class="product-detail__media">
+            <button
+                class="product-detail__media"
+                type="button"
+                data-lightbox-trigger
+                data-lightbox-src="{{ product.image_url }}"
+                data-lightbox-caption="{{ product.name }}"
+                aria-label="Enlarge image of {{ product.name }}"
+            >
                 <img
                     class="product-detail__image"
                     src="{{ product.image_url }}"
@@ -29,7 +36,7 @@
                 {% if not product.in_stock %}
                     <span class="product-detail__overlay">Currently out of stock</span>
                 {% endif %}
-            </div>
+            </button>
 
             <div class="product-detail__info marketplace-buy-box">
                 <a class="category-chip" href="{% url 'products:product_list' %}?category={{ product.category.slug }}">
@@ -120,6 +127,23 @@
             </section>
         {% endif %}
 
+        {% if recently_viewed_products %}
+            <section class="related-products recently-viewed" aria-labelledby="recent-heading">
+                <header class="section-heading section-heading--row">
+                    <div>
+                        <span class="eyebrow">Pick up where you left off</span>
+                        <h2 id="recent-heading">Recently viewed</h2>
+                        <p>Products you looked at earlier in this session.</p>
+                    </div>
+                </header>
+                <div class="product-grid">
+                    {% for viewed in recently_viewed_products %}
+                        {% include "products/partials/product_card.html" with product=viewed %}
+                    {% endfor %}
+                </div>
+            </section>
+        {% endif %}
+
         <div class="product-detail__back">
             <a class="btn btn--ghost" href="{% url 'products:product_list' %}">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -131,4 +155,27 @@
         </div>
     </div>
 </section>
+
+{% if product.in_stock %}
+    <div class="sticky-buy-bar" aria-label="Quick add to cart">
+        <div class="sticky-buy-bar__info">
+            <span class="sticky-buy-bar__price">{{ product.price|currency }}</span>
+            <span class="sticky-buy-bar__stock">{{ product.availability_label }}</span>
+        </div>
+        <form method="post" action="{% url 'cart:add' product.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="quantity" value="1">
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button class="btn btn--primary" type="submit">Add to cart</button>
+        </form>
+    </div>
+{% endif %}
+
+<div class="lightbox" data-lightbox hidden role="dialog" aria-modal="true" aria-label="Product image viewer">
+    <button class="lightbox__close" type="button" data-lightbox-close aria-label="Close image viewer">&times;</button>
+    <figure class="lightbox__panel">
+        <img class="lightbox__image" alt="" data-lightbox-image>
+        <figcaption class="lightbox__caption" data-lightbox-caption></figcaption>
+    </figure>
+</div>
 {% endblock %}

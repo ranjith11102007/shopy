@@ -323,6 +323,26 @@ def order_list(request):
     )
 
 
+def _status_steps(order):
+    """Build a progress timeline from the saved order status.
+
+    Cancelled orders do not follow the normal pending → delivered path, so an
+    empty timeline is returned and the template renders a cancellation note.
+    """
+    steps = list(Order.Status.values)[:5]
+    if order.status == Order.Status.CANCELLED or order.status not in steps:
+        return []
+    current_index = steps.index(order.status)
+    return [
+        {
+            "label": Order.Status(value).label,
+            "done": index <= current_index,
+            "current": index == current_index,
+        }
+        for index, value in enumerate(steps)
+    ]
+
+
 @login_required
 @require_GET
 def order_detail(request, order_number):
@@ -338,6 +358,7 @@ def order_detail(request, order_number):
         {
             "order": order,
             "last_payment_attempt": order.payment_attempts.first(),
+            "status_steps": _status_steps(order),
         },
     )
 

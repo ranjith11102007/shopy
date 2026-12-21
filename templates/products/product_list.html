@@ -39,12 +39,43 @@
                     </div>
 
                     <div class="filter-field">
-                        <label for="shop-price">Price</label>
+                        <label for="shop-price">Price band</label>
                         <select class="form-input" id="shop-price" name="price">
                             {% for value, label in price_band_choices %}
                                 <option value="{{ value }}" {% if price_band == value %}selected{% endif %}>{{ label }}</option>
                             {% endfor %}
                         </select>
+                    </div>
+
+                    <div class="filter-field">
+                        <label for="shop-min-price">Custom price range</label>
+                        <div class="price-range">
+                            <input
+                                class="form-input"
+                                id="shop-min-price"
+                                type="number"
+                                name="min_price"
+                                value="{{ min_price }}"
+                                placeholder="Min"
+                                min="0"
+                                step="1"
+                                inputmode="decimal"
+                                aria-label="Minimum price"
+                            >
+                            <span class="price-range__dash" aria-hidden="true">&ndash;</span>
+                            <input
+                                class="form-input"
+                                id="shop-max-price"
+                                type="number"
+                                name="max_price"
+                                value="{{ max_price }}"
+                                placeholder="Max"
+                                min="0"
+                                step="1"
+                                inputmode="decimal"
+                                aria-label="Maximum price"
+                            >
+                        </div>
                     </div>
 
                     <fieldset class="shop-filters__group">
@@ -108,6 +139,20 @@
                 <p class="results-header__category">{{ selected_category.description }}</p>
             {% endif %}
         </div>
+
+        {% if active_filters %}
+            <div class="active-filters" aria-label="Active filters">
+                {% for chip in active_filters %}
+                    <a class="filter-chip" href="{{ chip.remove_url }}" aria-label="Remove {{ chip.label }} filter: {{ chip.value }}">
+                        <span class="filter-chip__label">{{ chip.label }}: {{ chip.value }}</span>
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                            <path d="M6 6l12 12M18 6L6 18"/>
+                        </svg>
+                    </a>
+                {% endfor %}
+                <a class="active-filters__clear" href="{% url 'products:product_list' %}">Clear all</a>
+            </div>
+        {% endif %}
 
         {% if products %}
             <div class="product-grid marketplace-grid">

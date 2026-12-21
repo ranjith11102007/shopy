@@ -57,16 +57,30 @@ payment tests mock the gateway; no real card data is ever handled or stored.
 - Database-driven homepage with categories, featured and latest products
 - Catalogue search, category filter, price-band and in-stock filters, sorting and
   pagination
+- Custom min/max price filter with removable active-filter chips and clear-all
 - Product detail pages with related products and a branded placeholder
+- Session-based "recently viewed" products (no database field or migration)
 
 ### Storefront design
 
 - Search-first marketplace header with a utility bar and a real-category rail
+- Flat gradient search graphic instead of a solid button box
+- Category mega menu with live active-product counts
+- Light / Dark / System theme switch saved in the browser (default: System)
+- Hero promo slider built only from real in-stock featured products
+- Product image lightbox and a sticky mobile "Add to cart" bar
+- Mobile bottom navigation bar and a back-to-top button
+- Skeleton image loading, improved empty states and stronger focus/tap targets
 - Compact grid listings with a sidebar filter panel and sticky filter toolbar
 - Horizontal featured/latest product rails on the homepage
 - Sticky buy box on product detail and sticky summaries on cart and checkout
+- Order progress timeline derived from the saved order status
 - SHOPY palette and branding throughout; no copied marketplace logos or assets
 - No invented ratings, reviews or strike-through prices — only real catalogue data
+
+> Deliberately not included: wishlists, real coupon codes, saved addresses,
+> reviews/ratings and multi-image galleries. These need new models/migrations or
+> admin workflows and are outside this UI-only enhancement pass.
 
 ### Cart and checkout
 

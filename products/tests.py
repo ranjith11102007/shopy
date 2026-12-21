@@ -321,6 +321,17 @@ class HomepageTests(TestCase):
         self.assertContains(response, self.category.name)
         self.assertContains(response, "No products yet")
 
+    def test_promo_slider_uses_real_featured_products(self):
+        make_product(self.category, "Slider Serum", price="120.00", stock=4)
+
+        response = self.client.get(reverse("home"))
+
+        self.assertContains(response, "data-promo-slider")
+        self.assertContains(response, "data-promo-slide")
+        self.assertContains(response, "Slider Serum")
+        self.assertContains(response, "₹120.00")
+        self.assertNotContains(response, "fake offer")
+
 
 class CatalogueViewTests(TestCase):
     def setUp(self):
@@ -409,6 +420,59 @@ class CatalogueViewTests(TestCase):
 
         self.assertEqual(response.context["price_band"], "")
         self.assertEqual(response.context["total_results"], 3)
+
+    def test_min_and_max_price_filters_products(self):
+        response = self.client.get(
+            reverse("products:product_list"),
+            {"min_price": "100", "max_price": "600"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, self.phone.name)
+        self.assertNotContains(response, self.laptop.name)
+        self.assertNotContains(response, self.shirt.name)
+        self.assertEqual(response.context["total_results"], 1)
+        self.assertEqual(response.context["min_price"], "100")
+        self.assertEqual(response.context["max_price"], "600")
+
+    def test_unsafe_price_inputs_are_ignored(self):
+        response = self.client.get(
+            reverse("products:product_list"),
+            {"min_price": "not-a-number", "max_price": "-50"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["min_price"], "")
+        self.assertEqual(response.context["max_price"], "")
+        self.assertEqual(response.context["total_results"], 3)
+
+    def test_reversed_price_range_is_normalised(self):
+        response = self.client.get(
+            reverse("products:product_list"),
+            {"min_price": "600", "max_price": "100"},
+        )
+
+        self.assertEqual(response.context["min_price"], "100")
+        self.assertEqual(response.context["max_price"], "600")
+        self.assertEqual(response.context["total_results"], 1)
+
+    def test_active_filter_chips_expose_safe_remove_links(self):
+        response = self.client.get(
+            reverse("products:product_list"),
+            {"category": self.electronics.slug, "min_price": "100", "page": "2"},
+        )
+
+        chips = response.context["active_filters"]
+        self.assertEqual(len(chips), 2)
+
+        category_chip = next(chip for chip in chips if chip["label"] == "Category")
+        price_chip = next(chip for chip in chips if chip["label"] == "Min price")
+
+        self.assertNotIn("page=", category_chip["remove_url"])
+        self.assertIn("min_price=100", category_chip["remove_url"])
+        self.assertIn("category=", price_chip["remove_url"])
+        self.assertNotIn("min_price=", price_chip["remove_url"])
+        self.assertContains(response, "Clear all")
 
     def test_in_stock_filter_hides_sold_out_products(self):
         response = self.client.get(
@@ -602,6 +666,28 @@ class ProductDetailViewTests(TestCase):
         response = self.client.get(self.product.get_absolute_url())
 
         self.assertContains(response, "product-placeholder.svg")
+
+    def test_lightbox_markup_uses_real_product_image(self):
+        response = self.client.get(self.product.get_absolute_url())
+
+        self.assertContains(response, "data-lightbox-trigger")
+        self.assertContains(response, "data-lightbox hidden")
+        self.assertContains(response, self.product.image_url)
+
+    def test_recently_viewed_products_are_session_based(self):
+        earlier = make_product(self.category, "Earlier Trail Sock", price="25.00")
+
+        self.client.get(earlier.get_absolute_url())
+        response = self.client.get(self.product.get_absolute_url())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Recently viewed")
+        self.assertIn(earlier, response.context["recently_viewed_products"])
+        self.assertNotIn(self.product, response.context["recently_viewed_products"])
+        self.assertEqual(
+            self.client.session["shopy_recently_viewed"][0],
+            self.product.pk,
+        )
 
     def test_unknown_product_slug_returns_404(self):
         response = self.client.get(

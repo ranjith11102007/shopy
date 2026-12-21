@@ -30,6 +30,25 @@
 
 <section class="section section--tight">
     <div class="container">
+        <section class="panel status-timeline-panel" aria-labelledby="order-progress-heading">
+            <h2 id="order-progress-heading" class="panel__title">Order progress</h2>
+            {% if status_steps %}
+                <ol class="status-timeline">
+                    {% for step in status_steps %}
+                        <li class="status-timeline__step{% if step.done %} is-done{% endif %}{% if step.current %} is-current{% endif %}">
+                            <span class="status-timeline__dot" aria-hidden="true">{% if step.done %}&check;{% endif %}</span>
+                            <span class="status-timeline__label">{{ step.label }}</span>
+                        </li>
+                    {% endfor %}
+                </ol>
+            {% else %}
+                <p class="status-timeline__cancelled">This order was cancelled and is no longer in progress.</p>
+            {% endif %}
+            <p class="status-timeline__note">
+                Payment: {{ order.get_payment_status_display }} &middot; Method: {{ order.get_payment_method_display }}
+            </p>
+        </section>
+
         <div class="order-detail-layout">
             <div class="order-detail-main">
                 <section class="panel" aria-labelledby="order-items-heading">

@@ -955,6 +955,34 @@ class OrderHistorySecurityTests(TestCase):
         self.assertContains(response, "Alex Morgan")
         self.assertContains(response, "Payment pending")
 
+    def test_order_detail_shows_progress_timeline(self):
+        self.client.force_login(self.user)
+        url = reverse(
+            "orders:order_detail",
+            kwargs={"order_number": self.order.order_number},
+        )
+
+        response = self.client.get(url)
+
+        self.assertContains(response, "Order progress")
+        self.assertEqual(len(response.context["status_steps"]), 5)
+        self.assertTrue(response.context["status_steps"][0]["current"])
+        self.assertTrue(response.context["status_steps"][0]["done"])
+
+    def test_cancelled_order_hides_progress_timeline(self):
+        self.order.status = Order.Status.CANCELLED
+        self.order.save(update_fields=["status"])
+        self.client.force_login(self.user)
+        url = reverse(
+            "orders:order_detail",
+            kwargs={"order_number": self.order.order_number},
+        )
+
+        response = self.client.get(url)
+
+        self.assertEqual(response.context["status_steps"], [])
+        self.assertContains(response, "no longer in progress")
+
     def test_customer_cannot_open_another_customers_order(self):
         self.client.force_login(self.user)
         url = reverse(
