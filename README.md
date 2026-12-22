@@ -694,6 +694,12 @@ itself. Deploy from Render's **Manual Deploy** using the latest `main`.
 
 ---
 
+## License
+
+MIT — see [`LICENSE`](LICENSE).
+
+---
+
 ## Submission checklist
 
 | Item | Status |
