@@ -12,7 +12,7 @@ Existing CSV import/export keeps working unchanged.
 
 ```
 shop-import.zip
-├── categories.csv        (optional — omit when no categories need creating/updating)
+├── categories.csv        (optional — omit when no categories need creating)
 ├── products.csv          (required)
 └── images/               (optional — any folder name, nested folders allowed)
     ├── image1.jpg
@@ -59,7 +59,7 @@ Image assignment uses this priority:
 
 1. **Explicit `image_url`** — if it contains a valid ZIP path or HTTPS URL, that image is used.
 2. **Blank `image_url`** — the next available image is assigned automatically.
-3. If no image is available, the product still imports; an existing image is preserved and a new product stays imageless.
+3. If no image is available, the new product still imports without an image.
 
 Images are collected from the whole ZIP (any folder, nested folders included) and sorted **naturally and deterministically**: `image1`, `image2`, `image10` — not alphabetical `image1`, `image10`, `image2`. The full relative path is the tie-breaker, so the order is identical on every import.
 
@@ -67,14 +67,13 @@ Explicit references are **reserved before** automatic assignment. This means an 
 
 Extra images are fine — they are listed as **unused** in the summary. Extra products are fine too — products without an available image import normally.
 
-## How products are matched
+## Add-only product and category handling
 
-- Products are matched by the unique `slug` first — this is the stable identifier.
-- A new product can be created with a blank slug (auto-generated).
-- If a slug is blank, a single exact name match is updated safely. If several products share the name, the row is reported for you to add a slug — it is never silently overwritten.
-- Products/categories absent from a new ZIP are **never deleted**.
-- `categories.csv` reuses categories by exact name (case-insensitive fallback) so re-imports do not create duplicates.
-- Existing products are only changed when the CSV value differs.
+- Imports are **add-only**: existing products, their fields and their images are never updated, overwritten or deleted.
+- Rows whose product name already exists (case-insensitive) are **skipped**, so repeated imports never create accidental duplicate products or replace images.
+- Genuinely new products use their requested `slug`; if that slug already exists, a unique suffix is generated automatically (`product-name-2`, `product-name-3`, ...). A blank `slug` is generated from the product name.
+- Products/categories absent from a ZIP are **never deleted**.
+- Existing categories are **reused** by exact name (case-insensitive fallback); new ones are created from `categories.csv`.
 
 ## Explicit image path matching (in order)
 
@@ -90,14 +89,14 @@ If several ZIP files share the same basename, use the full relative path in `ima
 2. **Import now** — confirmed imports run per-row in database transactions; image failures are isolated to the image only.
 3. An **import summary** shows:
 
-   - Products created / updated / skipped / failed
-   - **Images saved** — products that received an image (new or previously without one)
-   - **Images replaced** — products whose existing image was replaced (explicitly or automatically)
-   - **Images skipped** — rows with no image available and no explicit reference (existing image preserved)
+   - **Categories created** / **Categories reused**
+   - **Products added** / **Products skipped** / **Products failed**
+   - **Images saved** — new products that received an image
    - **Images failed** — image was missing, invalid or could not be stored
    - **Images unused** — valid ZIP images that were not attached to any product (names are listed)
+   - **Existing products preserved** — pre-existing products verified unchanged (fields and stored image)
 
-   An image is counted as saved/replaced only after storage confirms the file and the `ImageField` has been updated. Errors name the affected product and image path.
+   An image is counted as saved only after storage confirms the file and the `ImageField` has been updated. Errors name the affected product and image path.
 
 ## Images and storage
 
@@ -105,7 +104,7 @@ If several ZIP files share the same basename, use the full relative path in `ima
 - HTTPS images are downloaded with timeouts, redirect validation, size limits and public-host checks (private/internal addresses are rejected).
 - Saved filenames are slug + random suffix under `products/` to avoid collisions; no temporary filesystem path is ever stored in the database.
 - Images are written through the product `ImageField` using Django's configured storage backend. In production, set the existing B2/S3-compatible media environment variables in Render so images persist; the importer does not rely on Render's temporary filesystem.
-- Replaced images are removed from the same storage backend only after the database change commits.
+- Existing images are untouched; no stored file is ever deleted by a ZIP import.
 
 ## Limits
 

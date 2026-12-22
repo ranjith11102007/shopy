@@ -6,6 +6,7 @@ import shutil
 import stat
 import tempfile
 import zipfile
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
@@ -129,9 +130,10 @@ class ZipImporterTests(TestCase):
         summary = execute_import(parsed)
 
         self.assertEqual(summary["categories_created"], 2)
-        self.assertEqual(summary["products_created"], 2)
+        self.assertEqual(summary["products_added"], 2)
         self.assertEqual(summary["products_failed"], 0)
         self.assertEqual(summary["images_saved"], 1)
+        self.assertEqual(summary["existing_products_preserved"], 0)
         self.assertEqual(Category.objects.count(), 2)
         self.assertEqual(Product.objects.count(), 2)
 
@@ -149,7 +151,8 @@ class ZipImporterTests(TestCase):
         )
         summary = execute_import(parsed)
         self.assertEqual(summary["categories_created"], 1)
-        self.assertEqual(summary["products_created"], 1)
+        self.assertEqual(summary["products_added"], 1)
+        self.assertEqual(summary["products_skipped"], 0)
         self.assertTrue(Category.objects.filter(name="Brand New Category").exists())
         self.assertTrue(Product.objects.filter(slug="novel-item").exists())
 
@@ -166,7 +169,9 @@ class ZipImporterTests(TestCase):
         summary = execute_import(parsed)
 
         self.assertEqual(summary["categories_created"], 0)
-        self.assertEqual(summary["products_created"], 1)
+        self.assertEqual(summary["categories_reused"], 1)
+        self.assertEqual(summary["products_added"], 1)
+        self.assertEqual(summary["products_skipped"], 0)
         self.assertEqual(Category.objects.count(), 1)
         self.assertEqual(Product.objects.count(), 2)
         self.assertEqual(
@@ -347,7 +352,7 @@ class ZipImporterTests(TestCase):
                     images={"photo.png": png_bytes()},
                 )
             )
-        self.assertEqual(summary["products_created"], 1)
+        self.assertEqual(summary["products_added"], 1)
         self.assertEqual(summary["images_failed"], 1)
         self.assertEqual(summary["images_saved"], 0)
         self.assertFalse(Product.objects.get(slug="disk").image.name)
@@ -364,7 +369,7 @@ class ZipImporterTests(TestCase):
             )
         self.assertIn("only HTTPS image URLs", str(ctx.exception))
 
-    def test_summary_counts_all_image_outcomes(self):
+    def test_summary_counts_add_only_outcomes(self):
         self.parse_and_import(
             build_zip(
                 categories=[["Cat", "cat"]],
@@ -374,32 +379,41 @@ class ZipImporterTests(TestCase):
                 images={"one.png": png_bytes()},
             )
         )
+        existing = Product.objects.get(slug="existing")
+        existing_image = existing.image.name
+        existing_bytes = stored_bytes(existing)
+
         summary = self.parse_and_import(
             build_zip(
                 products=[
                     product_row("Existing", "Cat", "existing", "two.png"),
-                    product_row("Untouched", "Cat", "untouched"),
-                    product_row("Broken", "Cat", "broken", "missing.png"),
                     product_row("Fresh", "Cat", "fresh", "three.png"),
+                    product_row("Broken", "Cat", "broken", "missing.png"),
                 ],
-                images={"two.png": png_bytes(), "three.png": png_bytes()},
+                images={"two.png": png_bytes("blue"), "three.png": png_bytes("yellow")},
             )
         )
-        self.assertEqual(summary["images_replaced"], 1)
-        self.assertEqual(summary["images_skipped"], 1)
-        self.assertEqual(summary["images_failed"], 1)
+        self.assertEqual(summary["products_added"], 2)
+        self.assertEqual(summary["products_skipped"], 1)
+        self.assertEqual(summary["products_failed"], 0)
+        self.assertEqual(summary["existing_products_preserved"], 1)
         self.assertEqual(summary["images_saved"], 1)
-        self.assertEqual(summary["products_updated"], 1)
-        self.assertEqual(summary["products_created"], 3)
+        self.assertEqual(summary["images_failed"], 1)
+        # Existing product and image remain unchanged.
+        existing.refresh_from_db()
+        self.assertEqual(existing.image.name, existing_image)
+        self.assertEqual(stored_bytes(existing), existing_bytes)
 
-    def test_image_replacement_when_explicitly_requested(self):
+    def test_existing_product_image_is_never_replaced(self):
         first = build_zip(
             categories=[["Tech", "tech"]],
             products=[product_row("Phone", "Tech", "phone", "old.png")],
             images={"old.png": png_bytes("red")},
         )
         execute_import(self.parse(first))
-        old_image_name = Product.objects.get(slug="phone").image.name
+        phone = Product.objects.get(slug="phone")
+        old_image_name = phone.image.name
+        old_bytes = stored_bytes(phone)
 
         second = build_zip(
             products=[product_row("Phone", "Tech", "phone", "new.png")],
@@ -407,24 +421,27 @@ class ZipImporterTests(TestCase):
         )
         summary = execute_import(self.parse(second))
 
-        self.assertEqual(summary["products_updated"], 1)
-        self.assertEqual(summary["images_replaced"], 1)
+        self.assertEqual(summary["products_added"], 0)
+        self.assertEqual(summary["products_skipped"], 1)
+        self.assertEqual(summary["existing_products_preserved"], 1)
         self.assertEqual(summary["images_saved"], 0)
-        phone = Product.objects.get(slug="phone")
+        phone.refresh_from_db()
         self.assertEqual(Product.objects.count(), 1)
-        self.assertNotEqual(phone.image.name, old_image_name)
-        self.assertFalse(phone.image.storage.exists(old_image_name))
-        self.assertTrue(phone.image.storage.exists(phone.image.name))
+        self.assertEqual(phone.image.name, old_image_name)
+        self.assertEqual(stored_bytes(phone), old_bytes)
+        self.assertTrue(phone.image.storage.exists(old_image_name))
 
-    def test_image_preserved_when_image_url_blank_on_update(self):
+    def test_existing_product_is_preserved_when_reimported(self):
         self.parse_and_import(
             build_zip(
                 categories=[("Home", "home")],
-                products=[product_row("Lamp", "Home", "lamp", "lamp.png")],
+                products=[product_row("Lamp", "Home", "lamp", "lamp.png", price="10.00", stock="5")],
                 images={"lamp.png": png_bytes()},
             )
         )
-        original_name = Product.objects.get(slug="lamp").image.name
+        lamp = Product.objects.get(slug="lamp")
+        original_name = lamp.image.name
+        original_bytes = stored_bytes(lamp)
 
         summary = execute_import(
             self.parse(
@@ -437,14 +454,16 @@ class ZipImporterTests(TestCase):
                 )
             )
         )
-        lamp = Product.objects.get(slug="lamp")
-        self.assertEqual(summary["products_updated"], 1)
-        self.assertEqual(summary["images_skipped"], 1)
+        lamp.refresh_from_db()
+        self.assertEqual(summary["products_added"], 0)
+        self.assertEqual(summary["products_skipped"], 1)
+        self.assertEqual(summary["existing_products_preserved"], 1)
         self.assertEqual(lamp.image.name, original_name)
-        self.assertEqual(str(lamp.price), "99.00")
-        self.assertEqual(lamp.stock_quantity, 2)
+        self.assertEqual(stored_bytes(lamp), original_bytes)
+        self.assertEqual(str(lamp.price), "10.00")
+        self.assertEqual(lamp.stock_quantity, 5)
 
-    def test_update_existing_product_by_slug_without_duplicate(self):
+    def test_existing_slug_is_preserved_not_overwritten(self):
         self.parse_and_import(
             build_zip(
                 categories=[["Cat", "cat"]],
@@ -460,12 +479,100 @@ class ZipImporterTests(TestCase):
                 )
             )
         )
-        self.assertEqual(summary["products_created"], 0)
-        self.assertEqual(summary["products_updated"], 1)
+        self.assertEqual(summary["products_added"], 0)
+        self.assertEqual(summary["products_skipped"], 1)
+        self.assertEqual(summary["existing_products_preserved"], 1)
         self.assertEqual(Product.objects.count(), 1)
-        self.assertEqual(str(Product.objects.get(slug="widget").price), "12.50")
+        widget = Product.objects.get(slug="widget")
+        self.assertEqual(widget.name, "Widget")
+        self.assertEqual(str(widget.price), "10.00")
 
-    def test_blank_slug_updates_single_unambiguous_name_match(self):
+    def test_new_product_with_conflicting_slug_gets_unique_suffix(self):
+        self.parse_and_import(
+            build_zip(
+                categories=[["Cat", "cat"]],
+                products=[product_row("Original", "Cat", "shared", "one.png")],
+                images={"one.png": png_bytes("red")},
+            )
+        )
+        original = Product.objects.get(slug="shared")
+        original_image = original.image.name
+        original_bytes = stored_bytes(original)
+
+        summary = self.parse_and_import(
+            build_zip(
+                products=[
+                    product_row("Second Item", "Cat", "shared", "two.png"),
+                    product_row("Third Item", "Cat", "shared", "three.png"),
+                ],
+                images={
+                    "two.png": png_bytes("blue"),
+                    "three.png": png_bytes("yellow"),
+                },
+            )
+        )
+        self.assertEqual(summary["products_added"], 2)
+        self.assertEqual(summary["products_skipped"], 0)
+        self.assertEqual(summary["images_saved"], 2)
+        self.assertEqual(summary["existing_products_preserved"], 1)
+        self.assertEqual(
+            set(Product.objects.values_list("slug", flat=True)),
+            {"shared", "shared-2", "shared-3"},
+        )
+        original.refresh_from_db()
+        self.assertEqual(original.name, "Original")
+        self.assertEqual(original.image.name, original_image)
+        self.assertEqual(stored_bytes(original), original_bytes)
+        self.assertEqual(
+            stored_bytes(Product.objects.get(slug="shared-2")), png_bytes("blue")
+        )
+        self.assertEqual(
+            stored_bytes(Product.objects.get(slug="shared-3")), png_bytes("yellow")
+        )
+
+    def test_reimport_with_blank_slugs_does_not_create_duplicates(self):
+        data = build_zip(
+            categories=[["Cat", "cat"]],
+            products=[product_row("Widget", "Cat", "", "widget.png")],
+            images={"widget.png": png_bytes("red")},
+        )
+        summary = self.parse_and_import(data)
+        self.assertEqual(summary["products_added"], 1)
+        widget = Product.objects.get(name="Widget")
+        image_name = widget.image.name
+        image_bytes = stored_bytes(widget)
+
+        summary = self.parse_and_import(data)
+        self.assertEqual(summary["products_added"], 0)
+        self.assertEqual(summary["products_skipped"], 1)
+        self.assertEqual(summary["existing_products_preserved"], 1)
+        self.assertEqual(summary["images_saved"], 0)
+        self.assertEqual(Product.objects.count(), 1)
+        widget.refresh_from_db()
+        self.assertEqual(widget.image.name, image_name)
+        self.assertEqual(stored_bytes(widget), image_bytes)
+
+    def test_summary_contains_all_required_counters(self):
+        summary = self.parse_and_import(
+            build_zip(
+                categories=[["Cat", "cat"]],
+                products=[product_row("Widget", "Cat", "widget", "a.png")],
+                images={"a.png": png_bytes()},
+            )
+        )
+        required = {
+            "categories_created",
+            "categories_reused",
+            "products_added",
+            "products_skipped",
+            "products_failed",
+            "images_saved",
+            "images_failed",
+            "existing_products_preserved",
+        }
+        self.assertTrue(required.issubset(summary))
+
+    def test_same_name_without_slug_is_skipped_as_existing(self):
         self.parse_and_import(
             build_zip(
                 categories=[["Cat", "cat"]],
@@ -477,11 +584,12 @@ class ZipImporterTests(TestCase):
                 products=[product_row("Widget", "Cat", "", price="99.00")]
             )
         )
-        self.assertEqual(summary["products_updated"], 1)
+        self.assertEqual(summary["products_added"], 0)
+        self.assertEqual(summary["products_skipped"], 1)
         self.assertEqual(Product.objects.count(), 1)
-        self.assertEqual(str(Product.objects.get(slug="widget").price), "99.00")
+        self.assertEqual(str(Product.objects.get(slug="widget").price), "25.00")
 
-    def test_ambiguous_product_name_is_reported_not_overwritten(self):
+    def test_existing_name_match_is_skipped_even_with_multiple_existing_rows(self):
         category = Category.objects.create(name="Cat", slug="cat")
         Product.objects.create(
             name="Twin", slug="twin-one", category=category, price=1, description="x"
@@ -495,9 +603,11 @@ class ZipImporterTests(TestCase):
                 products=[product_row("Twin", "Cat", "", price="99.00")]
             )
         )
-        self.assertEqual(summary["products_failed"], 1)
+        self.assertEqual(summary["products_added"], 0)
+        self.assertEqual(summary["products_skipped"], 1)
+        self.assertEqual(summary["products_failed"], 0)
         self.assertEqual(Product.objects.count(), 2)
-        self.assertTrue(any("Multiple products named" in e for e in summary["errors"]))
+        self.assertEqual(list(Product.objects.order_by("slug").values_list("price", flat=True)), [Decimal("1.00"), Decimal("1.00")])
 
     def test_duplicate_categories_are_reused(self):
         self.parse_and_import(
@@ -546,9 +656,10 @@ class ZipImporterTests(TestCase):
             )
         )
         summary = execute_import(parsed)
-        self.assertEqual(summary["products_created"], 2)
+        self.assertEqual(summary["products_added"], 2)
         self.assertEqual(summary["products_failed"], 0)
         self.assertEqual(summary["images_saved"], 1)
+        self.assertEqual(summary["existing_products_preserved"], 0)
         self.assertEqual(summary["images_failed"], 1)
         self.assertTrue(Product.objects.filter(slug="found").exists())
         missing = Product.objects.get(slug="missing")
@@ -571,7 +682,7 @@ class ZipImporterTests(TestCase):
         self.assertTrue(build_preview(parsed)["can_import"])
         self.assertTrue(any("broken.png" in w for w in parsed.warnings))
         summary = execute_import(parsed)
-        self.assertEqual(summary["products_created"], 1)
+        self.assertEqual(summary["products_added"], 1)
         self.assertEqual(summary["images_failed"], 1)
         self.assertFalse(Product.objects.get(slug="bad").image.name)
         self.assertTrue(any("Bad" in e for e in summary["errors"]))
@@ -775,10 +886,9 @@ class ZipImporterTests(TestCase):
                 images={"a.png": png_bytes(), "b.png": png_bytes("blue")},
             )
         )
-        self.assertEqual(summary["products_created"], 4)
+        self.assertEqual(summary["products_added"], 4)
         self.assertEqual(summary["products_failed"], 0)
         self.assertEqual(summary["images_saved"], 2)
-        self.assertEqual(summary["images_skipped"], 2)
         self.assertEqual(summary["images_failed"], 0)
         self.assertEqual(summary["images_unused"], 0)
         self.assertTrue(Product.objects.get(slug="item-1").image.name)
@@ -812,14 +922,16 @@ class ZipImporterTests(TestCase):
             stored_bytes(Product.objects.get(slug="one")), images["image1.png"]
         )
 
-    def test_auto_assignment_replaces_existing_product_image(self):
+    def test_auto_assignment_never_replaces_existing_product_image(self):
         first = build_zip(
             categories=[["Tech", "tech"]],
             products=[product_row("Phone", "Tech", "phone", "old.png")],
             images={"old.png": png_bytes("red")},
         )
         self.parse_and_import(first)
-        old_name = Product.objects.get(slug="phone").image.name
+        phone = Product.objects.get(slug="phone")
+        old_name = phone.image.name
+        old_bytes = stored_bytes(phone)
 
         summary = self.parse_and_import(
             build_zip(
@@ -827,15 +939,18 @@ class ZipImporterTests(TestCase):
                 images={"fresh.png": png_bytes("blue")},
             )
         )
-        phone = Product.objects.get(slug="phone")
-        self.assertEqual(summary["products_updated"], 1)
-        self.assertEqual(summary["images_replaced"], 1)
+        phone.refresh_from_db()
+        self.assertEqual(summary["products_added"], 0)
+        self.assertEqual(summary["products_skipped"], 1)
+        self.assertEqual(summary["existing_products_preserved"], 1)
+        self.assertEqual(summary["images_saved"], 0)
+        self.assertEqual(summary["unused_images"], ["fresh.png"])
         self.assertEqual(Product.objects.count(), 1)
-        self.assertNotEqual(phone.image.name, old_name)
-        self.assertFalse(phone.image.storage.exists(old_name))
-        self.assertEqual(stored_bytes(phone), png_bytes("blue"))
+        self.assertEqual(phone.image.name, old_name)
+        self.assertEqual(stored_bytes(phone), old_bytes)
+        self.assertTrue(phone.image.storage.exists(old_name))
 
-    def test_repeated_imports_update_images_without_duplicating_products(self):
+    def test_repeated_imports_never_duplicate_or_replace_products(self):
         self.parse_and_import(
             build_zip(
                 categories=[["Cat", "cat"]],
@@ -846,6 +961,11 @@ class ZipImporterTests(TestCase):
                 images={"a.png": png_bytes("red"), "b.png": png_bytes("blue")},
             )
         )
+        before = {
+            product.slug: (product.image.name, stored_bytes(product))
+            for product in Product.objects.all()
+        }
+
         summary = self.parse_and_import(
             build_zip(
                 products=[
@@ -855,12 +975,19 @@ class ZipImporterTests(TestCase):
                 images={"c.png": png_bytes("yellow"), "d.png": png_bytes("purple")},
             )
         )
-        self.assertEqual(summary["products_created"], 0)
-        self.assertEqual(summary["products_updated"], 2)
-        self.assertEqual(summary["images_replaced"], 2)
+        after = {
+            product.slug: (product.image.name, stored_bytes(product))
+            for product in Product.objects.all()
+        }
+        self.assertEqual(summary["products_added"], 0)
+        self.assertEqual(summary["products_skipped"], 2)
+        self.assertEqual(summary["products_failed"], 0)
+        self.assertEqual(summary["existing_products_preserved"], 2)
+        self.assertEqual(summary["images_saved"], 0)
+        self.assertEqual(summary["images_failed"], 0)
+        self.assertEqual(summary["unused_images"], ["c.png", "d.png"])
         self.assertEqual(Product.objects.count(), 2)
-        self.assertEqual(stored_bytes(Product.objects.get(slug="one")), png_bytes("yellow"))
-        self.assertEqual(stored_bytes(Product.objects.get(slug="two")), png_bytes("purple"))
+        self.assertEqual(before, after)
 
     def test_explicit_image_may_be_shared_by_multiple_products(self):
         shared = png_bytes("red")
@@ -891,7 +1018,7 @@ class ZipImporterTests(TestCase):
                     images={"photo.png": png_bytes()},
                 )
             )
-        self.assertEqual(summary["products_created"], 1)
+        self.assertEqual(summary["products_added"], 1)
         self.assertEqual(summary["images_failed"], 1)
         self.assertEqual(summary["images_saved"], 0)
         self.assertEqual(summary["images_unused"], 1)
@@ -1036,6 +1163,57 @@ class ZipAdminViewTests(TestCase):
         self.assertContains(response, "Images unused")
         self.assertContains(response, "unused.png")
         self.assertTrue(Product.objects.get(slug="viewproduct").image.name)
+
+    def test_admin_summary_shows_add_only_counters(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        self.client.force_login(self.user)
+        data = build_zip(
+            categories=[["ViewCat", "viewcat"]],
+            products=[product_row("ViewProduct", "ViewCat", "viewproduct", "a.png")],
+            images={"a.png": png_bytes()},
+        )
+        with patch.object(
+            ProductAdmin, "_job_dir", staticmethod(lambda token: TEST_JOB_ROOT / token)
+        ):
+            for expected_added in (1, 0):
+                upload = SimpleUploadedFile(
+                    "products.zip", data, content_type="application/zip"
+                )
+                self.client.post(self.url, {"action": "preview", "zip_file": upload})
+                token = self.client.session["shopy_zip_import_job"]["token"]
+                response = self.client.post(
+                    self.url, {"action": "confirm", "token": token}, follow=True
+                )
+                self.assertContains(
+                    response,
+                    "Categories created: <strong>1</strong>"
+                    if expected_added
+                    else "Categories reused: <strong>1</strong>",
+                )
+                self.assertContains(
+                    response, f"Products added: <strong>{expected_added}</strong>"
+                )
+                self.assertContains(
+                    response,
+                    "Products skipped: <strong>0</strong>"
+                    if expected_added
+                    else "Products skipped: <strong>1</strong>",
+                )
+                self.assertContains(response, "Products failed: <strong>0</strong>")
+                self.assertContains(
+                    response, f"Images saved: <strong>{expected_added}</strong>"
+                )
+                self.assertContains(response, "Images failed: <strong>0</strong>")
+                self.assertContains(
+                    response,
+                    "Existing products preserved: <strong>0</strong>"
+                    if expected_added
+                    else "Existing products preserved: <strong>1</strong>",
+                )
+                self.assertNotContains(response, "Products updated")
+                self.assertNotContains(response, "Images replaced")
+        self.assertEqual(Product.objects.count(), 1)
 
     def test_admin_requires_superuser_permission(self):
         user = get_user_model().objects.create_user(

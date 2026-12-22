@@ -18,15 +18,13 @@
     <div class="form-row">
       <p>Categories created: <strong>{{ result.categories_created }}</strong></p>
       <p>Categories reused: <strong>{{ result.categories_reused }}</strong></p>
-      <p>Products created: <strong>{{ result.products_created }}</strong></p>
-      <p>Products updated: <strong>{{ result.products_updated }}</strong></p>
+      <p>Products added: <strong>{{ result.products_added }}</strong></p>
       <p>Products skipped: <strong>{{ result.products_skipped }}</strong></p>
       <p>Products failed: <strong>{{ result.products_failed }}</strong></p>
+      <p>Existing products preserved: <strong>{{ result.existing_products_preserved }}</strong></p>
     </div>
     <div class="form-row">
       <p>Images saved: <strong>{{ result.images_saved }}</strong></p>
-      <p>Images replaced: <strong>{{ result.images_replaced }}</strong></p>
-      <p>Images skipped: <strong>{{ result.images_skipped }}</strong></p>
       <p>Images failed: <strong>{{ result.images_failed }}</strong></p>
       <p>Images unused: <strong>{{ result.images_unused }}</strong></p>
     </div>
@@ -78,8 +76,12 @@
       Local images: <strong>{{ preview.image_count }}</strong>
     </p>
     <p class="help">
-      Blank <code>image_url</code> cells receive the next unused image in natural
-      filename order (image2 before image10). Explicit paths are reserved first.
+      Add-only import: existing products and images are preserved. Rows whose
+      product name already exists are skipped so repeated imports never create
+      duplicates; new products whose requested slug is already taken receive a
+      unique suffix (for example <code>-2</code>).
+      Blank <code>image_url</code> cells receive the next unused image in
+      natural filename order (image2 before image10).
     </p>
 
     {% if preview.errors %}

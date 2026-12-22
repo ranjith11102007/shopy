@@ -318,22 +318,24 @@ Image assignment priority:
 
 1. An explicit valid ZIP path or HTTPS URL in `image_url` wins.
 2. A blank `image_url` receives the next unused image automatically.
-3. If no image is available, the product still imports and an existing image is
-   preserved.
+3. If no image is available, the product still imports without an image.
 
 Images are sorted naturally and deterministically (`image1`, `image2`,
 `image10`). Explicit references are reserved first, so an image is never handed
 to two products automatically. Extra images are reported as **unused**.
 
-Products are matched by their unique **slug** (blank slug → one unambiguous name
-match, otherwise a reported error). Reimports update rather than duplicate, and
-products/categories absent from a ZIP are never deleted.
+ZIP imports are **add-only**: existing products, their fields and their images
+are never updated, overwritten or deleted; existing categories are reused;
+products absent from a ZIP are never deleted. Rows whose product name already
+exists are skipped so repeated imports never create accidental duplicates. A
+genuinely new product whose requested slug already exists gets a unique slug
+(`product-name-2`, `product-name-3`, ...).
 
 Workflow: **Validate and preview** → review the planned assignments → **Import
-now** → review the summary (created/updated/skipped/failed products;
-saved/replaced/skipped/failed/unused images). Image bytes are validated with
-Pillow and saved through the configured `ImageField` storage backend; no
-temporary filesystem path is stored in the database.
+now** → review the summary (categories created/reused, products added/skipped/failed,
+images saved/failed/unused, and existing products preserved). Image bytes are
+validated with Pillow and saved through the configured `ImageField` storage
+backend; no temporary filesystem path is stored in the database.
 
 Full guide: [`docs/ZIP_PRODUCT_IMPORT_GUIDE.md`](docs/ZIP_PRODUCT_IMPORT_GUIDE.md).
 
@@ -597,7 +599,7 @@ python manage.py test
 **Latest result: 258 tests, OK.** Focused suites:
 
 ```bash
-python manage.py test products.test_zip_import   # 52 ZIP importer tests
+python manage.py test products.test_zip_import   # 56 ZIP importer tests
 python manage.py test products.test_csv_import
 python manage.py test products.tests.CatalogueViewTests
 python manage.py test orders.test_payments
@@ -608,7 +610,7 @@ python manage.py test shopy.tests_deployment
 | --- | --- |
 | `accounts` | Registration, login, logout, redirects and access control |
 | `products` | Models, slugs, validation, uploads, catalogue, detail and admin |
-| `products.test_zip_import` | Sequential/natural image assignment, explicit paths, nested folders, formats, replacement, preservation, duplicates, storage failures, security, summary and admin flow |
+| `products.test_zip_import` | Add-only imports, sequential/natural image assignment, explicit paths, nested folders, formats, unique slug conflicts, preservation, duplicates, storage failures, security, summary and admin flow |
 | `products.test_csv_import` | CSV import/export compatibility and image URLs |
 | `cart` | Session storage, stock, totals, views, CSRF and redirects |
 | `orders` | Checkout, atomic creation, snapshots, history, COD and admin |

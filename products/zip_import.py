@@ -3,20 +3,14 @@
 The importer is deliberately generic: category names, product names and image
 filenames all come from the uploaded ZIP. Nothing is hardcoded.
 
-Products are matched using the existing unique ``slug`` field. A blank slug is
-resolved by an unambiguous existing product name; ambiguous matches are
-reported instead of silently overwriting a product.
-
-Image handling is outcome-based: the summary reflects what actually happened to
-each ImageField (saved, replaced, skipped or failed), not merely what the CSV
-claimed. A failed image is reported per product and never rolls back the
-product data itself.
-
-Images may be referenced explicitly in ``image_url``. When that column is blank,
-the importer automatically assigns the next unused image from the ZIP, in a
-deterministic natural-sorted order (image2 before image10). Explicitly
-referenced files are reserved first, so an image is never handed to two
-products automatically.
+Normal ZIP imports are ADD-ONLY:
+- existing products are never updated or deleted
+- existing product images are never replaced
+- categories that already exist are reused
+- new products are created with unique slugs when a slug already exists
+- repeated imports skip already-imported rows instead of creating duplicates
+- each image is assigned to a newly added product, and image save outcomes are
+  reported truthfully (saved or failed)
 """
 
 from __future__ import annotations
@@ -38,11 +32,11 @@ from uuid import uuid4
 
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils.text import slugify
 from PIL import Image
 
-from .models import Category, Product
+from .models import Category, Product, _unique_slug
 from .validators import (
     ALLOWED_IMAGE_EXTENSIONS,
     MAX_PRODUCT_IMAGE_SIZE,
@@ -94,9 +88,9 @@ class ParsedZip:
 
 @dataclass
 class ImageOutcome:
-    """What actually happened to one product's ImageField."""
+    """What actually happened to one new product's ImageField."""
 
-    status: str  # saved | replaced | skipped | failed
+    status: str  # saved | failed | none
     image_name: str = ""
     error: str = ""
 
@@ -105,8 +99,9 @@ class ImageOutcome:
 class ProductOutcome:
     """Result of importing one product row, including its image outcome."""
 
-    status: str  # created | updated | skipped
+    status: str  # created | skipped
     image: ImageOutcome
+    category_id: int | None = None
     error: str = ""
 
 
@@ -303,30 +298,34 @@ def build_preview(parsed: ParsedZip) -> dict:
 
 
 def execute_import(parsed: ParsedZip) -> dict:
-    """Import a validated ZIP, reporting the real outcome of every image."""
+    """Import a validated ZIP in add-only mode."""
     summary = {
         "categories_created": 0,
         "categories_reused": 0,
-        "products_created": 0,
-        "products_updated": 0,
+        "products_added": 0,
         "products_skipped": 0,
         "products_failed": 0,
         "images_saved": 0,
-        "images_replaced": 0,
-        "images_skipped": 0,
         "images_failed": 0,
         "images_unused": 0,
         "unused_images": [],
+        "existing_products_preserved": 0,
         "errors": [],
     }
 
+    # Snapshot pre-existing products so the summary can verify that every one
+    # of them is still present with its original data and image.
+    original_products = _product_fingerprints()
+
     assigner = _ImageAssigner(parsed.images)
     assigner.reserve_explicit(parsed.products)
+    counted_categories: set[int] = set()
 
     for index, row in enumerate(parsed.categories, start=1):
         try:
             with transaction.atomic():
-                _, created = _get_or_create_category(row)
+                category, created = _get_or_create_category(row)
+            counted_categories.add(category.pk)
             if created:
                 summary["categories_created"] += 1
             else:
@@ -351,28 +350,54 @@ def execute_import(parsed: ParsedZip) -> dict:
             summary["errors"].append(f"{label}: {_error_text(exc)}")
             continue
 
+        if outcome.category_id and outcome.category_id not in counted_categories:
+            counted_categories.add(outcome.category_id)
+            summary["categories_reused"] += 1
+
         if outcome.status == "created":
-            summary["products_created"] += 1
-        elif outcome.status == "updated":
-            summary["products_updated"] += 1
+            summary["products_added"] += 1
         else:
             summary["products_skipped"] += 1
 
         image = outcome.image
         if image.status == "saved":
             summary["images_saved"] += 1
-        elif image.status == "replaced":
-            summary["images_replaced"] += 1
-        elif image.status == "skipped":
-            summary["images_skipped"] += 1
         elif image.status == "failed":
             summary["images_failed"] += 1
             summary["errors"].append(f"{label}: {image.error}")
 
+    summary["existing_products_preserved"] = _count_preserved_products(
+        original_products
+    )
     unused = assigner.unused()
     summary["images_unused"] = len(unused)
     summary["unused_images"] = unused
     return summary
+
+
+def _product_fingerprints() -> dict[int, tuple]:
+    """Snapshot existing product fields (including the stored image name)."""
+    fields = (
+        "pk",
+        "name",
+        "slug",
+        "category_id",
+        "description",
+        "price",
+        "stock_quantity",
+        "is_active",
+        "image",
+    )
+    return {
+        values[0]: values[1:]
+        for values in Product.objects.values_list(*fields)
+    }
+
+
+def _count_preserved_products(original: dict[int, tuple]) -> int:
+    """Count pre-existing products that remain completely untouched."""
+    current = _product_fingerprints()
+    return sum(1 for pk, fingerprint in original.items() if current.get(pk) == fingerprint)
 
 
 def _error_text(exc: Exception) -> str:
@@ -624,53 +649,33 @@ def _resolve_category(name: str) -> Category:
     return category
 
 
-def _match_product(row: dict) -> tuple[Product, bool]:
-    name = row["name"]
-    slug = row.get("slug", "")
-    queryset = Product.objects.select_for_update()
+def _find_existing_product(row: dict) -> Product | None:
+    """Return an existing product with the same name, which must be preserved.
 
-    if slug:
-        product = queryset.filter(slug=slug).first()
-        if product is not None:
-            return product, False
-
-        matches = list(queryset.filter(name__iexact=name)[:2])
-        if len(matches) == 1:
-            raise ZipImportRowError(
-                f"Product '{name}' already exists with slug '{matches[0].slug}'. "
-                "Use that slug to update it, or choose a different product name."
-            )
-        if len(matches) > 1:
-            raise ZipImportRowError(
-                f"Multiple products named '{name}' exist. Provide a slug to identify the product."
-            )
-        return Product(name=name, slug=slug), True
-
-    matches = list(queryset.filter(name__iexact=name)[:2])
-    if len(matches) == 1:
-        return matches[0], False
-    if len(matches) > 1:
-        raise ZipImportRowError(
-            f"Multiple products named '{name}' exist. Provide a slug to identify the product."
-        )
-    return Product(name=name), True
+    A genuinely new product whose requested slug is already taken is NOT a
+    duplicate: ``_unique_slug()`` gives it a fresh suffix (``-2``, ``-3``, ...)
+    instead of touching the existing product.
+    """
+    return Product.objects.filter(name__iexact=row["name"]).order_by("pk").first()
 
 
 def _import_product_row(row: dict, assigner: _ImageAssigner) -> ProductOutcome:
-    """Save one product and attach its explicit or automatically assigned image."""
+    """Add one genuinely new product; preserve existing products unchanged."""
+    existing = _find_existing_product(row)
+    if existing is not None:
+        return ProductOutcome("skipped", ImageOutcome("none"))
+
     image_url = row.get("image_url", "")
     orphan_name = ""
-    pending_delete: tuple[object, str] | None = None
 
-    def store_image(product: Product, created: bool, source: _ImageSource) -> ImageOutcome:
-        nonlocal orphan_name, pending_delete
+    def save_image(product: Product, source: _ImageSource) -> ImageOutcome:
+        nonlocal orphan_name
         extension = _detect_image_extension(source.data, source.name)
         safe_filename = f"{product.slug or 'product'}-{uuid4().hex[:10]}{extension}"
         content = ContentFile(source.data, name=safe_filename)
         validate_product_image(content)
         content.seek(0)
 
-        previous = "" if created else product.image.name
         product.image.save(safe_filename, content, save=False)
         orphan_name = product.image.name
         product.save(update_fields=["image"])
@@ -681,10 +686,7 @@ def _import_product_row(row: dict, assigner: _ImageAssigner) -> ProductOutcome:
         orphan_name = ""
 
         assigner.mark_attached(source)
-        status = "replaced" if previous else "saved"
-        if previous and previous != stored_name:
-            pending_delete = (product.image.storage, previous)
-        return ImageOutcome(status, stored_name)
+        return ImageOutcome("saved", stored_name)
 
     def fail_image(label: str, exc: Exception) -> ImageOutcome:
         nonlocal orphan_name
@@ -699,56 +701,54 @@ def _import_product_row(row: dict, assigner: _ImageAssigner) -> ProductOutcome:
     try:
         with transaction.atomic():
             category = _resolve_category(row["category"])
-            product, created = _match_product(row)
 
-            tracked = ("name", "category_id", "description", "price", "stock_quantity")
-            original = {name: getattr(product, name) for name in tracked}
-            product.name = row["name"]
-            product.category = category
-            product.description = row["description"]
-            product.price = row["price"]
-            product.stock_quantity = row["stock_quantity"]
+            # Build a fresh product. _unique_slug() gives a DB-safe unique slug
+            # (appending -2, -3, ... when the requested slug already exists) and
+            # the IntegrityError retry below handles rare races.
+            desired_slug = row.get("slug") or row["name"]
+            product = Product(
+                name=row["name"],
+                slug=desired_slug,
+                category=category,
+                description=row["description"],
+                price=row["price"],
+                stock_quantity=row["stock_quantity"],
+            )
+            product.slug = _unique_slug(product, desired_slug)
 
-            if product.pk is None:
-                product.save()
-            else:
-                changed = [
-                    name for name in tracked if getattr(product, name) != original[name]
-                ]
-                if changed:
-                    product.save(update_fields=changed)
+            try:
+                with transaction.atomic():
+                    product.save(force_insert=True)
+            except IntegrityError:
+                # Another row/request won the race for this slug; re-check for
+                # an existing product first, then retry with a fresh slug.
+                existing = _find_existing_product(row)
+                if existing is not None:
+                    return ProductOutcome("skipped", ImageOutcome("none"), category.pk)
+                product.pk = None
+                product.slug = _unique_slug(product, desired_slug)
+                product.save(force_insert=True)
 
+            image_outcome = ImageOutcome("none")
             if image_url:
-                # Explicit paths (and HTTPS URLs) always win.
                 try:
                     with transaction.atomic():
                         source = assigner.resolve_explicit(image_url)
-                        image_outcome = store_image(product, created, source)
+                        image_outcome = save_image(product, source)
                 except Exception as exc:  # noqa: BLE001 - reported per product
                     image_outcome = fail_image(f"image '{image_url}'", exc)
             else:
                 source = assigner.next_auto()
-                if source is None:
-                    # No replacement available: keep any existing image.
-                    image_outcome = ImageOutcome("skipped")
-                else:
+                if source is not None:
                     try:
                         with transaction.atomic():
-                            image_outcome = store_image(product, created, source)
+                            image_outcome = save_image(product, source)
                     except Exception as exc:  # noqa: BLE001 - reported per product
                         image_outcome = fail_image(
                             f"auto-assigned image '{source.name}'", exc
                         )
 
-        # Only after the outer transaction commits remove a replaced file.
-        if pending_delete is not None:
-            storage, name = pending_delete
-            try:
-                storage.delete(name)
-            except Exception:  # noqa: BLE001 - cleanup is best-effort
-                pass
-
-        return ProductOutcome("created" if created else "updated", image_outcome)
+        return ProductOutcome("created", image_outcome, category.pk)
     except Exception:
         if orphan_name:
             try:
